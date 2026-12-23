@@ -215,6 +215,8 @@ describe('hierarchy', () => {
       { id: 2, parent: 1, data: { id: 2 } },
     ];
     expect(JSON.stringify(buildTree(cycle, options))).toContain('"id":2');
+    const between = [...cycle, { id: 3, parent: null, data: { id: 3 } }];
+    expect(buildTree(between, options).map(({ id }) => id)).toEqual([1, 3]);
   });
 
   it('refuses unknown modes', () => {

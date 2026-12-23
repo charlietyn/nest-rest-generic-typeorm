@@ -113,9 +113,10 @@ export function buildTree(nodes: readonly TreeNode[], options: Omit<HierarchyOpt
     const kept = options.maxDepth !== null && depth >= options.maxDepth ? [] : rendered;
     return kept.length || options.includeEmptyChildren ? { ...node.data, [options.childrenKey]: kept } : node.data;
   };
-  const tree = roots.map((root) => render(root, 0));
-  for (const node of byId.values()) if (!visited.has(keyOf(node.id))) tree.push(render(node, 0));
-  return tree;
+  const tree = new Map(roots.map((root) => [root, render(root, 0)]));
+  for (const node of byId.values()) if (!visited.has(keyOf(node.id))) tree.set(node, render(node, 0));
+  // The roots keep the requested order, those taken from a cycle included.
+  return [...byId.values()].map((node) => tree.get(node)).filter((root) => root !== undefined);
 }
 
 export function findNode(tree: readonly Row[], id: unknown, primaryKey: string, childrenKey: string): Row | null {
