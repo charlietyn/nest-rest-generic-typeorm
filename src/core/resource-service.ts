@@ -1,0 +1,395 @@
+import { rejectAggregates } from './aggregate-spec.js';
+import { equals, join, keysIn, notTrashed } from './ast.js';
+import type { FilterNode } from './ast.js';
+import { authorizeFields } from './authorization.js';
+import type { CacheOptions } from './cache.js';
+import { isHidden } from './column-guard.js';
+import { badRequest, modelNotFound } from './errors.js';
+import { exportColumns } from './export.js';
+import type { ExportTable } from './export.js';
+import { HierarchyReader } from './hierarchy-reader.js';
+import { hierarchyFieldOf, paginateRoots, parseListHierarchy, parseShowHierarchy } from './hierarchy.js';
+import { LoadedRecord } from './loaded-record.js';
+import { findColumn } from './metadata.js';
+import type { ModelDefinition, ModelRef } from './metadata.js';
+import { keyValue } from './operators.js';
+import { parsePagination } from './pagination.js';
+import type { TransactionHandle } from './ports.js';
+import { entityKeys, findEntityKey } from './read-params.js';
+import type { ReadParams } from './read-params.js';
+import { SYSTEM_CONTEXT } from './request-context.js';
+import type { RequestContext } from './request-context.js';
+import { envelope, plainRead, ResourceReader } from './resource-reader.js';
+import type { PreparedRead } from './resource-reader.js';
+import type { CoreRuntime } from './runtime.js';
+import { serializeRecord } from './serializer.js';
+import { isEmpty, isList, isRecord, keyOf, uniqueKeys } from './values.js';
+import type { Row } from './values.js';
+
+export interface WriteResult {
+  success: boolean;
+  model?: Row;
+  message?: string;
+}
+
+export interface BulkResult {
+  success: boolean;
+  models: WriteResult[];
+}
+
+export interface ResourceOptions {
+  cache?: CacheOptions;
+}
+
+/** CRUD, bulk, soft delete, tree and export operations of one model. Usable outside HTTP. */
+export class ResourceService {
+  readonly reader: ResourceReader;
+  private readonly trees: HierarchyReader;
+
+  constructor(
+    readonly runtime: CoreRuntime,
+    private readonly ref: ModelRef,
+    private readonly options: ResourceOptions = {},
+  ) {
+    this.reader = new ResourceReader(runtime);
+    this.trees = new HierarchyReader(runtime, this.reader);
+  }
+
+  get model(): ModelDefinition {
+    return this.runtime.adapter.metadata.describe(this.ref);
+  }
+
+  /** `{data}`, a page, a cursor page, a tree or global metrics, depending on the parameters. */
+  async list(params: ReadParams = {}, request: RequestContext = SYSTEM_CONTEXT): Promise<Row> {
+    const { runtime, model } = this;
+    const prepared = await this.reader.prepare(model, params, request);
+    const cacheOptions = this.options.cache ?? {};
+    const read = (): Promise<Row> => this.listUncached(prepared, params, request);
+    return runtime.cache.uses('list_all', cacheOptions, { ...params })
+      ? runtime.cache.remember('list_all', prepared.models, { ...params }, request, cacheOptions, read)
+      : read();
+  }
+
+  private async listUncached(prepared: PreparedRead, params: ReadParams, request: RequestContext): Promise<Row> {
+    if (prepared.aggregate) return { data: await this.reader.aggregate(prepared) };
+    const { model } = prepared;
+    const { filtering } = this.runtime.config;
+    if (!isEmpty(params.hierarchy)) {
+      hierarchyFieldOf(model, 'listing');
+      const options = parseListHierarchy(params.hierarchy);
+      if (options) {
+        const tree = await this.trees.list(prepared, options);
+        const { pagination } = params;
+        return pagination === null || pagination === undefined
+          ? { data: tree }
+          : paginateRoots(tree, pagination, model.perPage, filtering);
+      }
+    }
+    const page = parsePagination(params.pagination, model.perPage, filtering);
+    return envelope(await this.reader.read(prepared, page, request), request, 'resource');
+  }
+
+  /** `{data: record | null}` with the first match. */
+  async getOne(params: ReadParams = {}, request: RequestContext = SYSTEM_CONTEXT): Promise<Row> {
+    rejectAggregates({ ...params }, 'get_one');
+    const { runtime } = this;
+    const prepared = await this.reader.prepare(this.model, params, request);
+    const cacheOptions = this.options.cache ?? {};
+    const read = async (): Promise<Row> => {
+      const record = await this.reader.first(prepared);
+      return { data: record && serializeRecord(record) };
+    };
+    return runtime.cache.uses('get_one', cacheOptions, { ...params })
+      ? runtime.cache.remember('get_one', prepared.models, { ...params }, request, cacheOptions, read)
+      : read();
+  }
+
+  /** The record itself, without envelope. Filters do not apply; `select`, `relations` and `hierarchy` do. */
+  async show(id: unknown, params: ReadParams = {}, request: RequestContext = SYSTEM_CONTEXT): Promise<Row> {
+    rejectAggregates({ ...params }, 'show');
+    const { model } = this;
+    const key = keyValue(model, model.primaryKey, id);
+    const prepared = await this.reader.prepare(model, params, request, { single: true });
+    if (!isEmpty(params.hierarchy)) {
+      hierarchyFieldOf(model, 'show');
+      const options = parseShowHierarchy(params.hierarchy);
+      if (options) return this.trees.show(prepared, options, key);
+    }
+    const record = await this.reader.first({ ...prepared, where: keysIn(model.primaryKey, [key]) });
+    if (!record) throw modelNotFound(model.name, [id]);
+    return serializeRecord(record);
+  }
+
+  /** Whether a create body carries a list: a JSON list, or one under the entity key. */
+  isBulk(payload: unknown): boolean {
+    return this.bulkItems(payload) !== undefined;
+  }
+
+  /** One record: `{success, model}`. A list: `{success, "0": {...}, "1": {...}}`, all or nothing. */
+  async create(payload: unknown, request: RequestContext = SYSTEM_CONTEXT): Promise<Row> {
+    const listed = this.bulkItems(payload);
+    if (listed === undefined) {
+      const values = this.fillable(payload, request);
+      const { result } = await this.write((tx) => this.insert(values, tx));
+      return { ...result };
+    }
+    if (isEmpty(listed) || typeof listed !== 'object' || listed === null) {
+      throw badRequest('Bad Request:Params must be an array or object value');
+    }
+    const items = Object.values(listed).map((item) => this.fillable(item, request));
+    const created = await this.write(async (tx) => {
+      const results: WriteResult[] = [];
+      for (const values of items) results.push((await this.insert(values, tx)).result);
+      return results;
+    });
+    return { success: true, ...created };
+  }
+
+  async update(id: unknown, payload: unknown, request: RequestContext = SYSTEM_CONTEXT): Promise<WriteResult> {
+    const values = this.fillable(payload, request);
+    return this.write((tx) => this.updateOne(id, values, tx));
+  }
+
+  /** Records that each carry their key, in one transaction. */
+  async updateMany(items: unknown, request: RequestContext = SYSTEM_CONTEXT): Promise<BulkResult> {
+    const changes = this.keyedItems(items).map(({ id, item }) => ({ id, values: this.fillable(item, request) }));
+    return this.write(async (tx) => {
+      const models: WriteResult[] = [];
+      for (const { id, values } of changes) models.push(await this.updateOne(id, values, tx));
+      return { success: true, models };
+    });
+  }
+
+  /** The list of a bulk-update body. */
+  bulkUpdateItems(body: unknown): unknown[] {
+    const keys = entityKeys(this.model.modelKey);
+    const key = findEntityKey(body, keys);
+    const items = key !== null && isRecord(body) ? body[key] : undefined;
+    if (!isList(items)) {
+      throw badRequest(`bulk-update: the body must carry '${keys.join("' or '")}' with a list of records.`);
+    }
+    return items;
+  }
+
+  /** Records with their key, or a 400 that names the one that lacks it. */
+  keyedItems(items: unknown): { id: unknown; item: Row }[] {
+    const { primaryKey } = this.model;
+    if (!isList(items)) throw badRequest('The request must carry a list of records.');
+    return items.map((item, index) => {
+      const id = isRecord(item) ? item[primaryKey] : undefined;
+      if (!isRecord(item) || id === undefined || id === null) {
+        throw badRequest(`bulk-update: record ${index} has no '${primaryKey}'.`);
+      }
+      return { id, item };
+    });
+  }
+
+  async destroy(id: unknown): Promise<WriteResult> {
+    return this.write(async (tx) => {
+      const record = await this.findForWrite(id, 'active', tx);
+      await this.remove([record], tx);
+      return { success: true, model: serializeRecord(await this.afterRemoval(record, tx)) };
+    });
+  }
+
+  /** Deletes the ids that exist. `success` tells whether any did. */
+  async destroyMany(ids: readonly unknown[]): Promise<{ success: boolean }> {
+    if (ids.length === 0) return { success: false };
+    return this.write(async (tx) => {
+      const { model } = this;
+      const { primaryKey } = model;
+      const keys = uniqueKeys(ids.map((id) => keyValue(model, primaryKey, isRecord(id) ? id[primaryKey] : id)));
+      const records: LoadedRecord[] = [];
+      const { batchSize } = this.runtime.config.relations;
+      for (let index = 0; index < keys.length; index += batchSize) {
+        const where = join('and', [keysIn(primaryKey, keys.slice(index, index + batchSize)), notTrashed(model)]);
+        records.push(...(await this.reader.fetch(plainRead(model), { where }, tx)));
+      }
+      const distinct = new Set(records.map((record) => keyOf(record.values[primaryKey])));
+      if (distinct.size !== records.length) throw ambiguousKey(model);
+      if (records.length) await this.remove(records, tx);
+      return { success: records.length > 0 };
+    });
+  }
+
+  async restore(id: unknown): Promise<WriteResult> {
+    return this.write((tx) => this.restoreOne(id, tx));
+  }
+
+  async restoreMany(ids: readonly unknown[]): Promise<BulkResult> {
+    return this.each(ids, (id, tx) => this.restoreOne(id, tx));
+  }
+
+  async forceDelete(id: unknown): Promise<WriteResult> {
+    return this.write((tx) => this.forceDeleteOne(id, tx));
+  }
+
+  async forceDeleteMany(ids: readonly unknown[]): Promise<BulkResult> {
+    return this.each(ids, (id, tx) => this.forceDeleteOne(id, tx));
+  }
+
+  async exportTable(
+    params: ReadParams,
+    request: RequestContext = SYSTEM_CONTEXT,
+    context: 'exportExcel' | 'exportPdf' = 'exportExcel',
+  ): Promise<ExportTable> {
+    rejectAggregates({ ...params }, context);
+    const { data } = await this.list(params, request);
+    return {
+      title: 'Worksheet',
+      columns: exportColumns(this.model, params.columns, params.select),
+      rows: isList(data) ? data.filter(isRecord) : [],
+    };
+  }
+
+  // ── Building blocks shared with relation endpoints ──────────────────────────
+
+  /** Values a client may write: known fillable columns the caller's roles allow. */
+  fillable(payload: unknown, request: RequestContext): Row {
+    if (!isRecord(payload)) throw badRequest('Bad Request:Params must be an array or object value');
+    const { runtime, model } = this;
+    const denied = request.internal ? [] : runtime.fieldAuthorizer.deniedFields(model, request.user);
+    const allowed = authorizeFields(payload, denied, runtime.fieldWriteMode);
+    return Object.fromEntries(
+      Object.entries(allowed).filter(([name, value]) => value !== undefined && model.fillable.includes(name)),
+    );
+  }
+
+  /**
+   * Inserts. `result` answers what was given plus the generated key, not the
+   * database defaults; `row` is the stored row, for the caller's own use.
+   */
+  async insert(values: Row, tx: TransactionHandle): Promise<{ row: Row; result: WriteResult & { model: Row } }> {
+    const { model } = this;
+    const given = { ...model.defaults, ...values };
+    const row = await this.runtime.adapter.writes.insert(model, given, tx);
+    const visible = new Set([...Object.keys(given), ...model.timestamps, ...model.keyColumns]);
+    const shown = new LoadedRecord(model, ordered(row, visible), visible);
+    return { row, result: { success: true, model: serializeRecord(shown) } };
+  }
+
+  /** Runs a write in one transaction and drops the affected cache entries once it commits. */
+  write<T>(work: (tx: TransactionHandle) => Promise<T>): Promise<T> {
+    const { runtime, model } = this;
+    return runtime.adapter.transactions.run(model.connection, async (tx) => {
+      const result = await work(tx);
+      this.invalidateAfterCommit(tx);
+      return result;
+    });
+  }
+
+  invalidateAfterCommit(tx: TransactionHandle): void {
+    const { runtime, model } = this;
+    const models = [model, ...model.cacheInvalidates.map((ref) => runtime.adapter.metadata.describe(ref))];
+    tx.afterCommit(() => runtime.cache.invalidate(models));
+  }
+
+  /** Writes the values, if any, and returns the complete record. */
+  async save(record: LoadedRecord, values: Row, tx: TransactionHandle): Promise<LoadedRecord> {
+    const { model } = this;
+    if (Object.keys(values).length === 0) return record;
+    return new LoadedRecord(model, await this.runtime.adapter.writes.update(model, keyOfRow(record), values, tx));
+  }
+
+  /** Soft or physical deletion, as the model declares. */
+  async remove(records: readonly LoadedRecord[], tx: TransactionHandle): Promise<void> {
+    const { model, runtime } = this;
+    const keys = records.map(keyOfRow);
+    if (model.softDeleteColumn === undefined) await runtime.adapter.writes.delete(model, keys, tx);
+    else await runtime.adapter.writes.softDelete(model, keys, tx);
+  }
+
+  private async updateOne(id: unknown, values: Row, tx: TransactionHandle): Promise<WriteResult> {
+    const { model } = this;
+    const column = model.fieldKeyUpdate ?? model.primaryKey;
+    const record = await this.findForWrite(id, 'active', tx, column);
+    return { success: true, model: serializeRecord(await this.save(record, values, tx)) };
+  }
+
+  private async restoreOne(id: unknown, tx: TransactionHandle): Promise<WriteResult> {
+    const { model, runtime } = this;
+    if (model.softDeleteColumn === undefined) {
+      return { success: false, message: 'Model is not soft-deletable; nothing to restore.' };
+    }
+    const record = await this.findForWrite(id, 'any', tx);
+    if (record.values[model.softDeleteColumn] === null) {
+      return { success: true, model: serializeRecord(record), message: 'Record is not deleted.' };
+    }
+    const row = await runtime.adapter.writes.restore(model, keyOfRow(record), tx);
+    return { success: true, model: serializeRecord(new LoadedRecord(model, row)) };
+  }
+
+  private async forceDeleteOne(id: unknown, tx: TransactionHandle): Promise<WriteResult> {
+    const record = await this.findForWrite(id, 'any', tx);
+    await this.runtime.adapter.writes.delete(this.model, [keyOfRow(record)], tx);
+    return { success: true, model: serializeRecord(record) };
+  }
+
+  private each(
+    ids: readonly unknown[],
+    work: (id: unknown, tx: TransactionHandle) => Promise<WriteResult>,
+  ): Promise<BulkResult> {
+    return this.write(async (tx) => {
+      const models: WriteResult[] = [];
+      for (const id of ids) models.push(await work(id, tx));
+      return { success: models.every((result) => result.success), models };
+    });
+  }
+
+  /** The one record a write addresses. A partial composite key that matches several is refused. */
+  private async findForWrite(
+    id: unknown,
+    rows: 'active' | 'any',
+    tx: TransactionHandle,
+    column = this.model.primaryKey,
+  ): Promise<LoadedRecord> {
+    const { model } = this;
+    const byId: FilterNode = equals(column, keyValue(model, column, id));
+    const where = join('and', [byId, rows === 'active' ? notTrashed(model) : null]);
+    const [record, another] = await this.reader.fetch(plainRead(model), { where, limit: 2 }, tx);
+    // `firstOrFail` names no id; `findOrFail` does.
+    if (!record) throw modelNotFound(model.name, column === model.fieldKeyUpdate ? [] : [id]);
+    if (another) throw ambiguousKey(model);
+    return record;
+  }
+
+  /** Eloquent shows the new deletion date; read it back only when the model exposes it. */
+  private async afterRemoval(record: LoadedRecord, tx: TransactionHandle): Promise<LoadedRecord> {
+    const { model } = this;
+    if (model.softDeleteColumn === undefined || isHidden(model, model.softDeleteColumn)) return record;
+    const where = join(
+      'and',
+      model.keyColumns.map((name) => keysIn(name, [record.values[name]])),
+    );
+    const [trashed] = await this.reader.fetch(plainRead(model), { where, limit: 1 }, tx);
+    return trashed ?? record;
+  }
+
+  /** `undefined` when the body is one record. */
+  private bulkItems(payload: unknown): unknown {
+    if (isList(payload)) return payload;
+    if (!isRecord(payload)) return undefined;
+    const key = findEntityKey(payload, entityKeys(this.model.modelKey));
+    // A column may share the entity's name: only a structure is a list of records.
+    if (key !== null && payload[key] !== null && !(findColumn(this.model, key) && !isList(payload[key]))) {
+      return payload[key];
+    }
+    return Object.prototype.hasOwnProperty.call(payload, '0') ? payload : undefined;
+  }
+}
+
+export function keyOfRow(record: LoadedRecord): Row {
+  return Object.fromEntries(record.model.keyColumns.map((name) => [name, record.values[name]]));
+}
+
+export function ambiguousKey(model: ModelDefinition): Error {
+  return badRequest(
+    `${model.name} has a composite key (${model.keyColumns.join(', ')}): this id matches several records.`,
+  );
+}
+
+function ordered(row: Row, names: Iterable<string>): Row {
+  const out: Row = {};
+  for (const name of names) if (name in row) out[name] = row[name];
+  return out;
+}

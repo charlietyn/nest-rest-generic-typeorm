@@ -1,7 +1,7 @@
 import { aggregatesRequested, normalizeAggregates } from './aggregate-spec.js';
 import type { CoreConfig } from './config.js';
 import { decodeRecord, isTruthy, parseSelect } from './json-parameter.js';
-import { isList, isRecord } from './values.js';
+import { isList, isRecord, snake } from './values.js';
 
 /** Query language of a read, decoded only as far as every endpoint needs it. */
 export interface ReadParams {
@@ -37,13 +37,14 @@ export function readParams(
   query: unknown,
   body: unknown,
   config: Pick<CoreConfig, 'filtering' | 'aggregations'>,
+  endpoint: 'resource' | 'relation' = 'resource',
 ): ReadParams {
-  const raw = { ...(isRecord(query) ? query : {}), ...(isRecord(body) ? body : {}) };
+  const raw = { ...expandBrackets(isRecord(query) ? query : {}), ...(isRecord(body) ? body : {}) };
   const payload = aggregatesRequested(raw) ? normalizeAggregates(raw, config) : raw;
   const params: ReadParams = {
     relations: payload['relations'] ?? null,
     _nested: isTruthy(payload['_nested']),
-    attr: equalityOf(payload, config),
+    attr: equalityOf(payload, config, endpoint),
     select: parseSelect(payload['select']),
     pagination: payload['pagination'] ?? null,
     orderby: payload['orderby'] ?? null,
@@ -55,19 +56,44 @@ export function readParams(
   return params;
 }
 
+/**
+ * PHP's `attr[status]=x`, `pagination[page]=2` and `columns[]=a`, for HTTP
+ * layers whose query parser leaves the brackets in the name.
+ */
+export function expandBrackets(query: Readonly<Record<string, unknown>>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  const grouped = new Map<string, { list: unknown[]; map: Record<string, unknown> }>();
+  for (const [name, value] of Object.entries(query)) {
+    const [, base, key] = /^([^[\]]+)\[([^[\]]*)\]$/.exec(name) ?? [];
+    if (base === undefined || key === undefined || key === '__proto__') {
+      out[name] = value;
+      continue;
+    }
+    const group = grouped.get(base) ?? { list: [], map: {} };
+    grouped.set(base, group);
+    if (key === '') group.list.push(...(isList(value) ? value : [value]));
+    else group.map[key] = value;
+  }
+  for (const [base, { list, map }] of grouped) out[base] ??= list.length ? list : map;
+  return out;
+}
+
 function equalityOf(
   payload: Readonly<Record<string, unknown>>,
   config: Pick<CoreConfig, 'filtering'>,
+  endpoint: 'resource' | 'relation',
 ): Record<string, unknown> {
   const reject = config.filtering.rejectInvalidJson;
-  const merged = { ...decodeRecord(payload['eq'], 'eq', reject), ...decodeRecord(payload['attr'], 'attr', reject) };
+  // On its own, `eq` is reported as `attr` by resource endpoints: RGC decodes it under that name.
+  const eq = endpoint === 'resource' && !('attr' in payload) ? 'attr' : 'eq';
+  const merged = { ...decodeRecord(payload['eq'], eq, reject), ...decodeRecord(payload['attr'], 'attr', reject) };
   // Route parameters Laravel injects next to the filters.
   return Object.fromEntries(Object.entries(merged).filter(([key]) => key !== '_relation' && key !== '_scenario'));
 }
 
 /** Entity keys of a bulk body: `strtolower(MODEL)`, then `Str::snake(MODEL)`. */
-export function entityKeys(modelKey: string, snakeCase: (value: string) => string): string[] {
-  return modelKey === '' ? [] : [...new Set([modelKey.toLowerCase(), snakeCase(modelKey)])];
+export function entityKeys(modelKey: string): string[] {
+  return modelKey === '' ? [] : [...new Set([modelKey.toLowerCase(), snake(modelKey)])];
 }
 
 export function findEntityKey(body: unknown, keys: readonly string[]): string | null {

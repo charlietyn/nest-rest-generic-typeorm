@@ -96,13 +96,15 @@ export class RestExceptionFilter implements ExceptionFilter {
         severity: info.severity,
         constraint: info.type,
         ...(info.field === undefined ? {} : { field: info.field }),
+        ...(info.hint === undefined ? {} : { hint: info.hint }),
       }),
     };
   }
 
   private envelope(id: string, message: string, extra: Record<string, unknown> = {}): Record<string, unknown> {
     if (this.options.envelope === 'laravel') return { message };
-    const meta = this.options.meta ?? process.env['NODE_ENV'] !== 'production';
+    // Laravel's database answers carry no `meta`.
+    const meta = !('code' in extra) && (this.options.meta ?? process.env['NODE_ENV'] !== 'production');
     return {
       error: { id, ...extra, message, timestamp: timestamp() },
       ...(meta ? { meta: { note: `Error ID: ${id}` } } : {}),

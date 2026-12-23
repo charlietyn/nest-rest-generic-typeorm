@@ -11,6 +11,8 @@ export interface RequestContext {
   readonly route: string;
   readonly headers: Readonly<Record<string, string | undefined>>;
   readonly query: Readonly<Record<string, unknown>>;
+  /** Trusted application code, not a caller: per-role field rules do not apply. */
+  readonly internal?: true;
 }
 
 /** Work started outside a request: jobs, commands, tests. */
@@ -24,6 +26,7 @@ export const SYSTEM_CONTEXT: RequestContext = {
   route: 'cli',
   headers: {},
   query: {},
+  internal: true,
 };
 
 /** The parts of an HTTP request the core reads; Express and Fastify both provide them. */

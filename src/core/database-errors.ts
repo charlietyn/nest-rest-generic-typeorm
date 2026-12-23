@@ -22,6 +22,7 @@ export interface DatabaseErrorInfo {
   readonly message: string;
   readonly severity: 'warning' | 'error' | 'critical';
   readonly field?: string;
+  readonly hint?: string;
 }
 
 const KINDS: Readonly<Record<DatabaseErrorType, readonly [number, DatabaseErrorInfo['severity'], string]>> = {
@@ -117,7 +118,26 @@ export function classifyDatabaseError(error: DriverError): DatabaseErrorInfo {
   const type = kindOf(error);
   const [status, severity, message] = KINDS[type];
   const field = fieldOf(error, type);
-  return { type, status, severity, code: error.code, message, ...(field === undefined ? {} : { field }) };
+  const base = { type, status, severity, code: error.code };
+  return field === undefined ? { ...base, message } : { ...base, ...describeField(type, field, message), field };
+}
+
+/** Laravel's texts, without the table, the constraint and the value it also quotes. */
+function describeField(type: DatabaseErrorType, field: string, message: string): { message: string; hint?: string } {
+  switch (type) {
+    case 'unique':
+      return {
+        message: `Duplicate entry for '${field}': The value already exists`,
+        hint: `Use a different value for '${field}' or update the existing record`,
+      };
+    case 'not_null':
+      return {
+        message: `Required field '${field}' is missing: This field cannot be null`,
+        hint: `Provide a value for required field '${field}'`,
+      };
+    default:
+      return { message };
+  }
 }
 
 function kindOf({ code, dialect, message }: DriverError): DatabaseErrorType {

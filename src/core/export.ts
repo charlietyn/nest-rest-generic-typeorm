@@ -40,7 +40,7 @@ export function exportFilename(requested: unknown, fallback: string): string {
   if (typeof requested !== 'string') return fallback;
   const extension = fallback.slice(fallback.lastIndexOf('.'));
   const name = requested
-    .replace(/[^A-Za-z0-9._ -]/g, '_')
+    .replace(/[^\p{L}\p{M}\p{N}._ -]/gu, '_')
     .replace(/^[. ]+/, '')
     .slice(0, 120);
   if (name === '') return fallback;
@@ -51,6 +51,21 @@ export function exportFilename(requested: unknown, fallback: string): string {
 function cell(value: unknown): string | number | boolean | null {
   if (value === null || value === undefined) return null;
   return typeof value === 'number' || typeof value === 'boolean' ? value : text(value);
+}
+
+/** Text that is a number becomes one, as in the Laravel export; codes with leading zeros stay text. */
+function sheetCell(value: unknown): string | number | boolean | null {
+  const content = cell(value);
+  const numeric = typeof content === 'string' && /^-?(0|[1-9]\d{0,14})(\.\d+)?$/.test(content);
+  return numeric && content.replace(/\D/g, '').length <= 15 ? Number(content) : content;
+}
+
+/** `Content-Disposition` with an ASCII name and, when it differs, the exact one. */
+export function contentDisposition(filename: string): string {
+  const ascii = filename.normalize('NFKD').replace(/[^\x20-\x7e]/g, '');
+  const plain = /^[A-Za-z0-9._-]+$/.test(ascii) ? ascii : `"${ascii.replace(/["\\]/g, '_')}"`;
+  const exact = ascii === filename ? '' : `; filename*=utf-8''${encodeURIComponent(filename)}`;
+  return `attachment; filename=${plain}${exact}`;
 }
 
 interface Sheet {
@@ -75,7 +90,7 @@ export class DefaultExportRenderer implements ExportRenderer {
     const workbook = new Workbook();
     const sheet = workbook.addWorksheet(sheetName(table.title));
     sheet.addRow([...table.columns]);
-    for (const row of table.rows) sheet.addRow(table.columns.map((column) => cell(row[column])));
+    for (const row of table.rows) sheet.addRow(table.columns.map((column) => sheetCell(row[column])));
     const content = await workbook.xlsx.writeBuffer();
     return content instanceof Uint8Array ? Buffer.from(content) : Buffer.from(new Uint8Array(content));
   }
@@ -98,7 +113,7 @@ export class DefaultExportRenderer implements ExportRenderer {
 
 /** Excel limits sheet names to 31 characters and forbids some of them. */
 function sheetName(title: string): string {
-  return title.replace(/[\\/*?:[\]]/g, ' ').slice(0, 31) || 'Sheet1';
+  return title.replace(/[\\/*?:[\]]/g, ' ').slice(0, 31) || 'Worksheet';
 }
 
 /** The name is a variable so that type checking does not require the optional package. */

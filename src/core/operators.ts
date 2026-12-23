@@ -2,7 +2,8 @@ import { NEVER } from './ast.js';
 import type { ConditionNode, FilterNode, FilterOperator } from './ast.js';
 import type { ResolvedColumn } from './column-guard.js';
 import { badRequest } from './errors.js';
-import type { ColumnType } from './metadata.js';
+import { findColumn } from './metadata.js';
+import type { ColumnType, ModelDefinition } from './metadata.js';
 import type { Dialect } from './ports.js';
 import { isNumeric, text, toNumber } from './values.js';
 import type { Scalar } from './values.js';
@@ -88,6 +89,14 @@ function coerce(value: Scalar, type: ColumnType): Scalar {
     if (type === 'integer' && typeof value === 'string' && isNumeric(value)) return toNumber(value);
   }
   return value;
+}
+
+/** A record id as its key column expects it: `"7"` from a URL becomes `7`. */
+export function keyValue(model: ModelDefinition, column: string, id: unknown): Scalar {
+  if (typeof id !== 'string' && typeof id !== 'number' && typeof id !== 'bigint') {
+    throw badRequest('The record id must be a string or a number.');
+  }
+  return coerce(id, findColumn(model, column)?.type ?? 'unknown');
 }
 
 /** Builds the condition with its value normalised, so adapters receive one shape per operator. */
