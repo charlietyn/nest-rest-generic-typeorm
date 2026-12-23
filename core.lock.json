@@ -1,7 +1,7 @@
 {
-  "version": "a48bc53cf90b120bb4dfed75b2f30599c330a54ab763dacba11b18af8d033393",
+  "version": "4c659131407ed4540a05a99500217e7efd2feec35fc33154bae62970910da8da",
   "files": {
-    ".gitattributes": "1dc10288b62a13318e526e51b96cfb2fb621c3e3ce3a923fb5e84e5d993d4f3e",
+    ".gitattributes": "7550f2914a773cac6b1307f1646816265f8db4d5fbd5ecb39c81aae0743149d6",
     "abilities.ts": "b0a9d1c6241f13e7ac828a861582a8fdc85f1785074ab98c4149ea5c7b5377da",
     "aggregate-policy.ts": "f520016309b7cf39b512d95a661b2585f9abfbf87bd78b1bfc30fdbc341c3558",
     "aggregate-spec.ts": "a756f01a8a32b62a9b1ce10fdab97dcada2bf0e40f804fb2be1da198fb871f43",

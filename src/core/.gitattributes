@@ -1,2 +1,2 @@
-# The core is checked by hash: every checkout must yield the same bytes.
+# Hashes are over bytes: never convert line endings.
 * text eol=lf
