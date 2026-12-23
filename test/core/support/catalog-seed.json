@@ -1,0 +1,95 @@
+{
+ "main": {
+  "users": [
+   {"id": 1, "name": "Ada Admin", "email": "ada@example.test", "password": "stored-hash", "is_active": true, "created_at": "2025-01-01 00:00:00", "updated_at": "2025-01-01 00:00:00"},
+   {"id": 2, "name": "Bruno Diaz", "email": "bruno@example.test", "password": "stored-hash", "is_active": true, "created_at": "2025-01-01 00:00:00", "updated_at": "2025-01-01 00:00:00"},
+   {"id": 3, "name": "Chloe Martin", "email": "chloe@example.test", "password": "stored-hash", "is_active": true, "created_at": "2025-01-01 00:00:00", "updated_at": "2025-01-01 00:00:00"},
+   {"id": 4, "name": "Dario Off", "email": "dario@example.test", "password": "stored-hash", "is_active": false, "created_at": "2025-01-01 00:00:00", "updated_at": "2025-01-01 00:00:00"}
+  ],
+  "user_profiles": [
+   {"id": 1, "user_id": 1, "bio": "Runs the catalogue", "birth_date": "1985-03-12", "website": "https://ada.example.test", "created_at": "2025-01-01 00:00:00", "updated_at": "2025-01-01 00:00:00"},
+   {"id": 2, "user_id": 2, "bio": null, "birth_date": "1990-07-01", "website": null, "created_at": "2025-01-01 00:00:00", "updated_at": "2025-01-01 00:00:00"},
+   {"id": 3, "user_id": 3, "bio": "Writes reviews", "birth_date": null, "website": "https://chloe.example.test", "created_at": "2025-01-01 00:00:00", "updated_at": "2025-01-01 00:00:00"}
+  ],
+  "skills": [
+   {"id": 1, "name": "SQL", "category": "data", "created_at": "2025-01-01 00:00:00", "updated_at": "2025-01-01 00:00:00"},
+   {"id": 2, "name": "PHP", "category": "backend", "created_at": "2025-01-01 00:00:00", "updated_at": "2025-01-01 00:00:00"},
+   {"id": 3, "name": "TypeScript", "category": "backend", "created_at": "2025-01-01 00:00:00", "updated_at": "2025-01-01 00:00:00"},
+   {"id": 4, "name": "Figma", "category": "design", "created_at": "2025-01-01 00:00:00", "updated_at": "2025-01-01 00:00:00"},
+   {"id": 5, "name": "Welding", "category": null, "created_at": "2025-01-01 00:00:00", "updated_at": "2025-01-01 00:00:00"}
+  ],
+  "user_skills": [
+   {"id": 1, "user_id": 1, "skill_id": 1, "level": 5, "certified": true, "note": "dba", "created_at": "2025-01-01 00:00:00", "updated_at": "2025-01-01 00:00:00"},
+   {"id": 2, "user_id": 1, "skill_id": 2, "level": 3, "certified": false, "note": null, "created_at": "2025-01-01 00:00:00", "updated_at": "2025-01-01 00:00:00"},
+   {"id": 3, "user_id": 1, "skill_id": 3, "level": 4, "certified": true, "note": "lead", "created_at": "2025-01-01 00:00:00", "updated_at": "2025-01-01 00:00:00"},
+   {"id": 4, "user_id": 2, "skill_id": 1, "level": 2, "certified": false, "note": null, "created_at": "2025-01-01 00:00:00", "updated_at": "2025-01-01 00:00:00"},
+   {"id": 5, "user_id": 2, "skill_id": 4, "level": 5, "certified": true, "note": "design lead", "created_at": "2025-01-01 00:00:00", "updated_at": "2025-01-01 00:00:00"},
+   {"id": 6, "user_id": 3, "skill_id": 3, "level": 1, "certified": false, "note": "learning", "created_at": "2025-01-01 00:00:00", "updated_at": "2025-01-01 00:00:00"}
+  ],
+  "categories": [
+   {"id": 1, "parent_id": null, "name": "Electronics", "slug": "electronics", "position": 1, "created_at": "2025-01-01 00:00:00", "updated_at": "2025-01-01 00:00:00"},
+   {"id": 2, "parent_id": 1, "name": "Computers", "slug": "computers", "position": 1, "created_at": "2025-01-01 00:00:00", "updated_at": "2025-01-01 00:00:00"},
+   {"id": 3, "parent_id": 2, "name": "Laptops", "slug": "laptops", "position": 1, "created_at": "2025-01-01 00:00:00", "updated_at": "2025-01-01 00:00:00"},
+   {"id": 4, "parent_id": 1, "name": "Phones", "slug": "phones", "position": 2, "created_at": "2025-01-01 00:00:00", "updated_at": "2025-01-01 00:00:00"},
+   {"id": 5, "parent_id": null, "name": "Home", "slug": "home", "position": 2, "created_at": "2025-01-01 00:00:00", "updated_at": "2025-01-01 00:00:00"},
+   {"id": 6, "parent_id": 5, "name": "Kitchen", "slug": "kitchen", "position": 1, "created_at": "2025-01-01 00:00:00", "updated_at": "2025-01-01 00:00:00"},
+   {"id": 7, "parent_id": null, "name": "Garden", "slug": "garden", "position": 3, "created_at": "2025-01-01 00:00:00", "updated_at": "2025-01-01 00:00:00"}
+  ],
+  "products": [
+   {"id": 1, "category_id": 3, "sku": "LAP-001", "name": "Laptop Pro", "description": "Fast laptop", "price": "1499.99", "stock": 10, "is_active": true, "status": "active", "released_on": "2024-01-15", "available_at": "2024-01-15 09:30:00", "metadata": {"color": "silver", "ports": 3, "tags": ["usb-c", "hdmi"]}, "internal_code": "IC-1", "deleted_at": null, "created_at": "2025-01-01 00:00:00", "updated_at": "2025-01-01 00:00:00"},
+   {"id": 2, "category_id": 3, "sku": "LAP-002", "name": "Laptop Air", "description": null, "price": "999.00", "stock": 5, "is_active": true, "status": "active", "released_on": "2024-03-01", "available_at": "2024-03-01 00:00:00", "metadata": {"color": "black", "ports": 2}, "internal_code": null, "deleted_at": null, "created_at": "2025-01-01 00:00:00", "updated_at": "2025-01-01 00:00:00"},
+   {"id": 3, "category_id": 4, "sku": "PHO-001", "name": "Phone X", "description": "Flagship phone", "price": "799.50", "stock": 0, "is_active": true, "status": "active", "released_on": "2023-09-20", "available_at": "2023-09-20 18:45:10", "metadata": null, "internal_code": "IC-3", "deleted_at": null, "created_at": "2025-01-01 00:00:00", "updated_at": "2025-01-01 00:00:00"},
+   {"id": 4, "category_id": 4, "sku": "PHO-002", "name": "phone mini", "description": "Small phone", "price": "499.00", "stock": 25, "is_active": false, "status": "archived", "released_on": "2022-05-05", "available_at": null, "metadata": {"color": "red"}, "internal_code": null, "deleted_at": null, "created_at": "2025-01-01 00:00:00", "updated_at": "2025-01-01 00:00:00"},
+   {"id": 5, "category_id": 6, "sku": "KIT-001", "name": "Café Maker", "description": "Crème & espresso", "price": "89.90", "stock": 40, "is_active": true, "status": "active", "released_on": "2024-06-30", "available_at": "2024-06-30 23:59:59", "metadata": {"watts": 900, "nested": {"deep": true}}, "internal_code": null, "deleted_at": null, "created_at": "2025-01-01 00:00:00", "updated_at": "2025-01-01 00:00:00"},
+   {"id": 6, "category_id": 6, "sku": "KIT-002", "name": "Blender 100%", "description": "Mixes_well", "price": "45.10", "stock": 12, "is_active": true, "status": "draft", "released_on": null, "available_at": null, "metadata": [], "internal_code": null, "deleted_at": null, "created_at": "2025-01-01 00:00:00", "updated_at": "2025-01-01 00:00:00"},
+   {"id": 7, "category_id": 2, "sku": "COM-001", "name": "Desktop Tower", "description": "Tower PC", "price": "1200.00", "stock": 3, "is_active": true, "status": "draft", "released_on": null, "available_at": "2025-01-10 08:00:00", "metadata": null, "internal_code": "IC-7", "deleted_at": null, "created_at": "2025-01-01 00:00:00", "updated_at": "2025-01-01 00:00:00"},
+   {"id": 8, "category_id": 7, "sku": "GAR-001", "name": "Garden Hose", "description": null, "price": "19.99", "stock": 100, "is_active": true, "status": "active", "released_on": "2021-04-01", "available_at": "2021-04-01 12:00:00", "metadata": {"length": 15.5}, "internal_code": null, "deleted_at": null, "created_at": "2025-01-01 00:00:00", "updated_at": "2025-01-01 00:00:00"},
+   {"id": 9, "category_id": null, "sku": "MIS-001", "name": "Gift Card", "description": "No category", "price": "25.00", "stock": 999, "is_active": true, "status": "active", "released_on": "2020-12-01", "available_at": null, "metadata": null, "internal_code": null, "deleted_at": null, "created_at": "2025-01-01 00:00:00", "updated_at": "2025-01-01 00:00:00"},
+   {"id": 10, "category_id": 1, "sku": "ELE-001", "name": "O'Brien Cable", "description": "Quote test", "price": "0.10", "stock": 0, "is_active": false, "status": "archived", "released_on": null, "available_at": null, "metadata": {"note": "it's"}, "internal_code": null, "deleted_at": null, "created_at": "2025-01-01 00:00:00", "updated_at": "2025-01-01 00:00:00"},
+   {"id": 11, "category_id": 3, "sku": "LAP-OLD", "name": "Laptop Classic", "description": "Trashed with reviews", "price": "300.00", "stock": 1, "is_active": false, "status": "archived", "released_on": "2019-01-01", "available_at": null, "metadata": null, "internal_code": null, "deleted_at": "2025-01-02 03:04:05", "created_at": "2025-01-01 00:00:00", "updated_at": "2025-01-01 00:00:00"},
+   {"id": 12, "category_id": 5, "sku": "HOM-OLD", "name": "Old Lamp", "description": "Trashed without children", "price": "10.00", "stock": 0, "is_active": false, "status": "archived", "released_on": "2018-01-01", "available_at": null, "metadata": null, "internal_code": null, "deleted_at": "2025-01-03 00:00:00", "created_at": "2025-01-01 00:00:00", "updated_at": "2025-01-01 00:00:00"}
+  ],
+  "product_prices": [
+   {"product_id": 1, "currency": "EUR", "amount": "1399.99", "valid_from": "2024-01-15", "created_at": "2025-01-01 00:00:00", "updated_at": "2025-01-01 00:00:00"},
+   {"product_id": 1, "currency": "USD", "amount": "1499.99", "valid_from": "2024-01-15", "created_at": "2025-01-01 00:00:00", "updated_at": "2025-01-01 00:00:00"},
+   {"product_id": 2, "currency": "EUR", "amount": "949.00", "valid_from": null, "created_at": "2025-01-01 00:00:00", "updated_at": "2025-01-01 00:00:00"},
+   {"product_id": 3, "currency": "USD", "amount": "799.50", "valid_from": "2023-09-20", "created_at": "2025-01-01 00:00:00", "updated_at": "2025-01-01 00:00:00"}
+  ],
+  "tags": [
+   {"id": 1, "name": "new", "color": "green", "created_at": "2025-01-01 00:00:00", "updated_at": "2025-01-01 00:00:00"},
+   {"id": 2, "name": "sale", "color": "red", "created_at": "2025-01-01 00:00:00", "updated_at": "2025-01-01 00:00:00"},
+   {"id": 3, "name": "premium", "color": "gold", "created_at": "2025-01-01 00:00:00", "updated_at": "2025-01-01 00:00:00"},
+   {"id": 4, "name": "eco", "color": null, "created_at": "2025-01-01 00:00:00", "updated_at": "2025-01-01 00:00:00"},
+   {"id": 5, "name": "legacy", "color": "grey", "created_at": "2025-01-01 00:00:00", "updated_at": "2025-01-01 00:00:00"}
+  ],
+  "product_tags": [
+   {"product_id": 1, "tag_id": 1, "position": 1, "is_primary": true, "created_at": "2025-01-01 00:00:00", "updated_at": "2025-01-01 00:00:00"},
+   {"product_id": 1, "tag_id": 3, "position": 2, "is_primary": false, "created_at": "2025-01-01 00:00:00", "updated_at": "2025-01-01 00:00:00"},
+   {"product_id": 2, "tag_id": 1, "position": 1, "is_primary": false, "created_at": "2025-01-01 00:00:00", "updated_at": "2025-01-01 00:00:00"},
+   {"product_id": 2, "tag_id": 2, "position": 2, "is_primary": true, "created_at": "2025-01-01 00:00:00", "updated_at": "2025-01-01 00:00:00"},
+   {"product_id": 3, "tag_id": 3, "position": 1, "is_primary": true, "created_at": "2025-01-01 00:00:00", "updated_at": "2025-01-01 00:00:00"},
+   {"product_id": 5, "tag_id": 4, "position": 1, "is_primary": true, "created_at": "2025-01-01 00:00:00", "updated_at": "2025-01-01 00:00:00"},
+   {"product_id": 8, "tag_id": 4, "position": 1, "is_primary": false, "created_at": "2025-01-01 00:00:00", "updated_at": "2025-01-01 00:00:00"},
+   {"product_id": 8, "tag_id": 2, "position": 2, "is_primary": false, "created_at": "2025-01-01 00:00:00", "updated_at": "2025-01-01 00:00:00"},
+   {"product_id": 4, "tag_id": 5, "position": 1, "is_primary": true, "created_at": "2025-01-01 00:00:00", "updated_at": "2025-01-01 00:00:00"}
+  ],
+  "reviews": [
+   {"id": 1, "product_id": 1, "user_id": 2, "rating": 5, "comment": "Excellent", "reviewed_at": "2024-02-01 10:00:00", "created_at": "2025-01-01 00:00:00", "updated_at": "2025-01-01 00:00:00"},
+   {"id": 2, "product_id": 1, "user_id": 3, "rating": 4, "comment": "Very good", "reviewed_at": "2024-02-02 11:30:00", "created_at": "2025-01-01 00:00:00", "updated_at": "2025-01-01 00:00:00"},
+   {"id": 3, "product_id": 2, "user_id": 2, "rating": 3, "comment": null, "reviewed_at": "2024-03-10 08:15:00", "created_at": "2025-01-01 00:00:00", "updated_at": "2025-01-01 00:00:00"},
+   {"id": 4, "product_id": 3, "user_id": 3, "rating": 2, "comment": "Battery is weak", "reviewed_at": "2023-10-01 00:00:00", "created_at": "2025-01-01 00:00:00", "updated_at": "2025-01-01 00:00:00"},
+   {"id": 5, "product_id": 3, "user_id": null, "rating": 1, "comment": "Anonymous complaint", "reviewed_at": null, "created_at": "2025-01-01 00:00:00", "updated_at": "2025-01-01 00:00:00"},
+   {"id": 6, "product_id": 5, "user_id": 1, "rating": 5, "comment": "Great coffee", "reviewed_at": "2024-07-01 07:00:00", "created_at": "2025-01-01 00:00:00", "updated_at": "2025-01-01 00:00:00"},
+   {"id": 7, "product_id": 8, "user_id": 2, "rating": 4, "comment": null, "reviewed_at": null, "created_at": "2025-01-01 00:00:00", "updated_at": "2025-01-01 00:00:00"},
+   {"id": 8, "product_id": 11, "user_id": 3, "rating": 3, "comment": "Old but good", "reviewed_at": "2019-06-01 09:00:00", "created_at": "2025-01-01 00:00:00", "updated_at": "2025-01-01 00:00:00"}
+  ]
+ },
+ "aux": {
+  "audit_notes": [
+   {"id": 1, "product_id": 1, "code": "AN-001", "message": "Price checked", "severity": 1, "noted_on": "2024-02-01", "created_at": "2025-01-01 00:00:00", "updated_at": "2025-01-01 00:00:00"},
+   {"id": 2, "product_id": 1, "code": "AN-002", "message": "Stock mismatch", "severity": 3, "noted_on": "2024-02-15", "created_at": "2025-01-01 00:00:00", "updated_at": "2025-01-01 00:00:00"},
+   {"id": 3, "product_id": 3, "code": "AN-003", "message": "Recall pending", "severity": 5, "noted_on": null, "created_at": "2025-01-01 00:00:00", "updated_at": "2025-01-01 00:00:00"},
+   {"id": 4, "product_id": null, "code": "AN-004", "message": "General note", "severity": 2, "noted_on": "2024-05-05", "created_at": "2025-01-01 00:00:00", "updated_at": "2025-01-01 00:00:00"}
+  ]
+ }
+}
