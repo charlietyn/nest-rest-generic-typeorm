@@ -154,13 +154,19 @@ const belongsTo = (localKey: string, target: () => ModelRef) =>
   ({ kind: 'belongsTo', target, localKey, foreignKey: 'id' }) as const;
 const hasMany = (foreignKey: string, target: () => ModelRef) =>
   ({ kind: 'hasMany', target, localKey: 'id', foreignKey }) as const;
-const belongsToMany = (table: string, parentKey: string, relatedKey: string, target: () => ModelRef) =>
+const belongsToMany = (
+  table: string,
+  parentKey: string,
+  relatedKey: string,
+  columns: readonly string[],
+  target: () => ModelRef,
+) =>
   ({
     kind: 'belongsToMany',
     target,
     localKey: 'id',
     foreignKey: 'id',
-    pivot: { table, connection: 'main', parentKey, relatedKey, outputKey: table },
+    pivot: { table, connection: 'main', parentKey, relatedKey, columns, outputKey: table },
   }) as const;
 
 const STATUSES = ['draft', 'active', 'archived'];
@@ -173,7 +179,7 @@ export const catalogModels: readonly MemoryModel[] = [
     {
       userProfiles: hasMany('user_id', () => UserProfiles),
       reviews: hasMany('user_id', () => Reviews),
-      skills: belongsToMany('user_skills', 'user_id', 'skill_id', () => Skills),
+      skills: belongsToMany('user_skills', 'user_id', 'skill_id', ['level', 'certified', 'note'], () => Skills),
     },
     { unique: [['email']], defaults: { is_active: true } },
   ),
@@ -205,7 +211,7 @@ export const catalogModels: readonly MemoryModel[] = [
       category: belongsTo('category_id', () => Categories),
       productPrices: hasMany('product_id', () => ProductPrices),
       reviews: hasMany('product_id', () => Reviews),
-      tags: belongsToMany('product_tags', 'product_id', 'tag_id', () => Tags),
+      tags: belongsToMany('product_tags', 'product_id', 'tag_id', ['position', 'is_primary'], () => Tags),
     },
     {
       unique: [['sku']],
