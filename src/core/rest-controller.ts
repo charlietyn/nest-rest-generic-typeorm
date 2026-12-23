@@ -20,6 +20,7 @@ import type { ReadParams } from './read-params.js';
 import { RelationService } from './relation-service.js';
 import type { ParentId, RelationEndpoints } from './relation-service.js';
 import type { HttpRequest, RequestContext } from './request-context.js';
+import { assertReadableBody, assertUtf8Query } from './request-input.js';
 import type { ValidationInput } from './request-validator.js';
 import type { ResourceService } from './resource-service.js';
 import { isRecord, text } from './values.js';
@@ -181,7 +182,7 @@ export abstract class RestController {
   @RestEndpoint(REST_ENDPOINTS.deleteById)
   async deleteById(@Req() request: HttpRequest): Promise<unknown> {
     this.allow('delete', request);
-    return this.service.destroyMany(this.bulkIds(request.body));
+    return this.service.destroyMany(this.bulkIds(request));
   }
 
   @Post('restore')
@@ -189,14 +190,14 @@ export abstract class RestController {
   @RestEndpoint(REST_ENDPOINTS.restoreMultiple)
   async restoreMultiple(@Req() request: HttpRequest): Promise<unknown> {
     this.allowSoftDelete(request);
-    return this.service.restoreMany(this.bulkIds(request.body));
+    return this.service.restoreMany(this.bulkIds(request));
   }
 
   @Delete('force-delete')
   @RestEndpoint(REST_ENDPOINTS.forceDeleteMultiple)
   async forceDeleteMultiple(@Req() request: HttpRequest): Promise<unknown> {
     this.allowSoftDelete(request);
-    return this.service.forceDeleteMany(this.bulkIds(request.body));
+    return this.service.forceDeleteMany(this.bulkIds(request));
   }
 
   @Get(':id')
@@ -554,6 +555,8 @@ export abstract class RestController {
   }
 
   protected params(request: HttpRequest, endpoint: 'resource' | 'relation' = 'resource'): ReadParams {
+    assertUtf8Query(request);
+    assertReadableBody(request);
     return readParams(request.query, request.body, this.service.runtime.config, endpoint);
   }
 
@@ -564,8 +567,11 @@ export abstract class RestController {
     target: Partial<Pick<ValidationInput, 'model' | 'relation' | 'parent' | 'id'>> = {},
   ): Promise<unknown> {
     const { validator } = this.service.runtime;
-    if (!validator) return request.body;
-    return validator.validate({
+    if (!validator) {
+      assertReadableBody(request);
+      return request.body;
+    }
+    const payload = await validator.validate({
       scenario,
       model: target.model ?? this.service.model,
       ...(target.relation === undefined ? {} : { relation: target.relation }),
@@ -574,6 +580,8 @@ export abstract class RestController {
       payload: request.body,
       request: this.context(request),
     });
+    assertReadableBody(request);
+    return payload;
   }
 
   private validatedRelation(
@@ -592,8 +600,9 @@ export abstract class RestController {
     return this.service.isBulk(body) ? endpoint.bulkScenario : endpoint.scenario;
   }
 
-  private bulkIds(body: unknown): unknown[] {
-    return resolveBulkIds(body, entityKeys(this.service.model.modelKey));
+  private bulkIds(request: HttpRequest): unknown[] {
+    assertReadableBody(request);
+    return resolveBulkIds(request.body, entityKeys(this.service.model.modelKey));
   }
 
   private async file(table: ExportTable, format: 'xlsx' | 'pdf', filename: string): Promise<StreamableFile> {

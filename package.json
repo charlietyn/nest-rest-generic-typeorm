@@ -29,9 +29,10 @@
     "clean": "node scripts/clean.mjs",
     "build": "npm run clean && tsc -p tsconfig.build.json",
     "lint": "eslint . --max-warnings=0",
-    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json --noEmit",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json --noEmit && tsc -p test/core/tsconfig.json --noEmit",
     "check": "npm run lint && npm run typecheck",
-    "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js --runInBand && node --test test/release.test.mjs",
+    "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js --runInBand && npm run test:core && node --test test/release.test.mjs",
+    "test:core": "node --experimental-vm-modules node_modules/jest/bin/jest.js -c test/core/jest.config.cjs --runInBand",
     "test:cov": "node --experimental-vm-modules node_modules/jest/bin/jest.js --runInBand --coverage",
     "test:package": "node scripts/test-package.mjs",
     "package:check": "node scripts/check-package.mjs",
@@ -93,6 +94,9 @@
     ],
     "rootDir": ".",
     "testRegex": "test/.*\\.spec\\.ts$",
+    "moduleNameMapper": {
+      "^(\\.{1,2}/.*)\\.js$": "$1"
+    },
     "transform": {
       "^.+\\.ts$": [
         "ts-jest",

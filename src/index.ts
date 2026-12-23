@@ -100,3 +100,8 @@ export {
 
 // Errors
 export { DatabaseErrorParser, ParsedDbError } from './errors/database-error-parser';
+
+// Shared REST core: the contract, its ports and services
+// Names declared above win until the adapter replaces them.
+export type { WriteResult } from './interfaces/service-result.interface';
+export * from './core/index.js';

@@ -8,6 +8,7 @@ import type { CacheOptions } from '../../../src/core/cache.js';
 import { RestExceptionFilter } from '../../../src/core/exception-filter.js';
 import type { ModelRef } from '../../../src/core/metadata.js';
 import type { HttpRequest } from '../../../src/core/request-context.js';
+import { useLaravelBodies } from '../../../src/core/request-input.js';
 import { ResourceService } from '../../../src/core/resource-service.js';
 import { REST_ENDPOINTS, RestController, UserRelationRoutes } from '../../../src/core/rest-controller.js';
 import type { RestControllerOptions } from '../../../src/core/rest-controller.js';
@@ -217,6 +218,7 @@ export async function createCatalogApp(options: CatalogAppOptions = {}): Promise
   const logger: LoggerService = { log: () => undefined, warn: record, error: record };
   const module: DynamicModule = { module: CatalogModule, controllers: controllers(runtime) };
   const app = await NestFactory.create(module, { logger });
+  useLaravelBodies(app);
   app.useGlobalFilters(new RestExceptionFilter());
   return { app, adapter, runtime, validator, logs };
 }

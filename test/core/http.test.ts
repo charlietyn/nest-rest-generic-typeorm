@@ -332,6 +332,67 @@ describe('protections', () => {
   });
 });
 
+describe('unreadable input', () => {
+  const raw = async (method: string, path: string, body?: string | Buffer, headers: Record<string, string> = {}) => {
+    const response = await fetch(`${client.baseUrl}/admin${path}`, {
+      method,
+      headers: { authorization: 'Bearer user-1', 'content-type': 'application/json', ...headers },
+      ...(body === undefined ? {} : { body: new Uint8Array(Buffer.from(body)) }),
+    });
+    return { status: response.status, body: (await response.json()) as Json };
+  };
+  const BROKEN: [string, string | Buffer][] = [
+    ['malformed', '{"name":'],
+    ['a number', '5'],
+    ['a string', '"x"'],
+    ['null', 'null'],
+    ['invalid UTF-8', Buffer.from([0x7b, 0x22, 0x6e, 0x61, 0x6d, 0x65, 0x22, 0x3a, 0x22, 0xff, 0x22, 0x7d])],
+  ];
+
+  it.each(BROKEN)('answers 406 to a body that is %s', async (_name, body) => {
+    const created = await raw('POST', '/catalog/tags', body);
+    expect(created.status).toBe(406);
+    expect(created.body.errors).toEqual({ name: ['The name field is required.'] });
+    const updated = await raw('PUT', '/catalog/tags/1', body);
+    expect(updated.body.errors).toEqual({ id: ['The id field is required.'] });
+  });
+
+  it.each(BROKEN)('never takes a body that is %s for an empty one', async (_name, body) => {
+    const before = JSON.stringify(client.adapter.database.table('main', 'product_tags').rows);
+    for (const [method, path] of [
+      ['POST', '/catalog/products/1/tags/sync'],
+      ['DELETE', '/catalog/products/1/tags/detach/bulk'],
+      ['DELETE', '/catalog/products/delete-by-id'],
+      ['POST', '/catalog/products/restore'],
+      ['DELETE', '/catalog/products/force-delete'],
+    ] as const) {
+      expect((await raw(method, path, body)).status).toBe(406);
+    }
+    expect(JSON.stringify(client.adapter.database.table('main', 'product_tags').rows)).toBe(before);
+    expect(client.adapter.calls.filter((call) => /insert|update|delete|attach|detach/i.test(call))).toEqual([]);
+  });
+
+  it('checks the credentials first and keeps the size limit', async () => {
+    expect((await raw('POST', '/catalog/tags', '{', { authorization: '' })).status).toBe(401);
+    expect((await raw('POST', '/catalog/tags', JSON.stringify({ name: 'x'.repeat(200_000) }))).status).toBe(413);
+  });
+
+  it.each([
+    ['attr={"name":"%ff"}', 'The attr parameter is not valid JSON.'],
+    ['eq={"name":"%C3%28"}', 'The attr parameter is not valid JSON.'],
+    ['select=%80', 'The select parameter is not valid UTF-8.'],
+    ['%ff=1', 'The query is not valid UTF-8.'],
+  ])('answers 400 to the query %s', async (query, message) => {
+    const answer = await raw('GET', `/catalog/tags?${query}`);
+    expect(answer).toMatchObject({ status: 400, body: { error: { message } } });
+  });
+
+  it('accepts encoded UTF-8 and stray percent signs', async () => {
+    expect((await raw('GET', '/catalog/tags?attr={"name":"caf%C3%A9 %F0%9F%8D%8B"}')).status).toBe(200);
+    expect((await raw('GET', '/catalog/tags?x=100%&y=%zz')).status).toBe(200);
+  });
+});
+
 describe('queries', () => {
   it('loads each relation once, whatever the number of rows', async () => {
     const relations = ['category', 'reviews.user', 'tags'];

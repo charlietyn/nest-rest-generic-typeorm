@@ -31,6 +31,7 @@ export * from './relation-oper.js';
 export * from './relation-paths.js';
 export * from './relation-service.js';
 export * from './request-context.js';
+export * from './request-input.js';
 export * from './request-validator.js';
 export * from './resource-reader.js';
 export * from './resource-service.js';

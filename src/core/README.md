@@ -41,9 +41,12 @@ class ProductsController extends RestController {
   }
 }
 
+useLaravelBodies(app); // before init() or listen()
 app.useGlobalFilters(new RestExceptionFilter({ driverError: (error) => adapter.driverError?.(error) ?? null }));
 ```
 
+- **`useLaravelBodies(app)`** makes a malformed, scalar or `null` JSON body answer 406 after the guards, as
+  Laravel. Without it Nest answers 400 before them. It replaces the JSON parser: pass it your `limit`. Express only.
 - **Create one runtime per application.** It holds the cache, the parser and the planners.
 - **Relations are closed by default.** `relations` in `@RestModel` lists what a client may load, filter and
   sort by; `relations` in the controller lists what has its own endpoints.
