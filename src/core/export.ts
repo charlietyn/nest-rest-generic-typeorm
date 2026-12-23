@@ -1,4 +1,4 @@
-import { assertVisible, isHidden } from './column-guard.js';
+import { isHidden } from './column-guard.js';
 import { CoreConfigurationError } from './errors.js';
 import type { ModelDefinition } from './metadata.js';
 import { isList, isNumeric, text } from './values.js';
@@ -16,15 +16,11 @@ export interface ExportRenderer {
   pdf(table: ExportTable): Promise<Buffer>;
 }
 
-/** Columns to export: `columns`, else `select`, else the fillable ones. Hidden columns fail or are left out. */
+/** Columns to export: `columns`, else `select`, else the fillable ones. Hidden columns are left out. */
 export function exportColumns(model: ModelDefinition, columns: unknown, select: readonly string[] = ['*']): string[] {
-  const requested = normalizeColumns(columns);
-  if (requested.length) {
-    for (const column of requested) assertVisible(model, column, 'export');
-    return requested;
-  }
-  const selected = select.length === 1 && select[0] === '*' ? [] : normalizeColumns(select);
-  return selected.length ? selected : model.fillable.filter((column) => !isHidden(model, column));
+  const wanted = [normalizeColumns(columns), select.includes('*') ? [] : normalizeColumns(select), model.fillable];
+  const shown = wanted.map((names) => names.filter((name) => !isHidden(model, name)));
+  return shown.find((names) => names.length > 0) ?? [];
 }
 
 function normalizeColumns(columns: unknown): string[] {

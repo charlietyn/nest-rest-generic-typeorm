@@ -29,7 +29,7 @@ export function isHidden(model: ModelDefinition, name: string): boolean {
 }
 
 /** What a client wants a column for. */
-export type ColumnUse = 'filter' | 'sort' | 'select' | 'aggregate' | 'export';
+export type ColumnUse = 'filter' | 'sort' | 'aggregate';
 
 /** Resolves a column a client names, or fails with a 400 when it is unknown or hidden. */
 export function assertQueryable(model: ModelDefinition, column: string, use: ColumnUse): ResolvedColumn {
@@ -49,8 +49,14 @@ export function wholeRow(model: ModelDefinition): ColumnSelection[] {
   return model.columns.map(({ name }) => ({ column: name, as: name }));
 }
 
-/** Columns to read for a `select`. Unknown and hidden names fail with a 400. */
+/** Columns to read for a `select`; the whole row when it names none that can be shown. */
 export function selectColumns(model: ModelDefinition, select: readonly string[]): ColumnSelection[] {
+  const selected = namedColumns(model, select);
+  return selected.length ? selected : wholeRow(model);
+}
+
+/** Columns a client lists for output. Hidden ones are dropped, as Laravel does; unknown ones fail with a 400. */
+export function namedColumns(model: ModelDefinition, select: readonly string[]): ColumnSelection[] {
   const selected = new Map<string, ColumnSelection>();
   for (const entry of select) {
     const [expression = '', alias] = entry.trim().split(/\s+as\s+/i, 2);
@@ -60,7 +66,7 @@ export function selectColumns(model: ModelDefinition, select: readonly string[])
       for (const column of wholeRow(model)) selected.set(column.as, column);
       continue;
     }
-    assertVisible(model, name, 'select');
+    if (isHidden(model, name)) continue;
     const resolved = resolve(model, name, path);
     const as = alias?.trim() ?? (path ? expression : resolved.definition.name);
     // An alias names an output key: it may not shadow a column, hidden ones least of all.
@@ -69,7 +75,7 @@ export function selectColumns(model: ModelDefinition, select: readonly string[])
     }
     selected.set(as, { column: resolved.definition.name, ...(path ? { path } : {}), as });
   }
-  return selected.size ? [...selected.values()] : wholeRow(model);
+  return [...selected.values()];
 }
 
 function parse(column: string): { name: string; path?: string[] } {

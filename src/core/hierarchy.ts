@@ -26,7 +26,8 @@ export interface TreeNode {
 }
 
 export function hierarchyFieldOf(model: ModelDefinition, operation: 'listing' | 'show'): string {
-  if (model.hierarchyField !== undefined) return model.hierarchyField;
+  // A parent column can only point to a single-column key.
+  if (model.hierarchyField !== undefined && model.keyColumns.length === 1) return model.hierarchyField;
   throw badRequest(
     `Model ${qualifiedName(model)} does not support hierarchical ${operation}. ` +
       'Define const HIERARCHY_FIELD_ID to enable this feature.',

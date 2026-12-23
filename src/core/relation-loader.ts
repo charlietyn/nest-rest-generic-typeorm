@@ -1,6 +1,6 @@
 import { join, keysIn, relatedScope } from './ast.js';
 import type { FilterNode } from './ast.js';
-import { selectColumns, wholeRow } from './column-guard.js';
+import { namedColumns, wholeRow } from './column-guard.js';
 import type { CoreConfig } from './config.js';
 import { transactionFor } from './cross-connection.js';
 import type { CrossConnectionPlanner } from './cross-connection.js';
@@ -48,7 +48,7 @@ export function buildLoadTree(
 /** Fields of a direct relation also output the related key and, for has-one/many, its foreign key. */
 function fieldColumns(relation: RelationDefinition, fields: readonly string[], direct: boolean): ColumnSelection[] {
   const target = relation.target();
-  const columns = selectColumns(target, fields);
+  const columns = namedColumns(target, fields);
   if (!direct) return columns;
   const linked = relation.kind === 'hasOne' || relation.kind === 'hasMany' ? [relation.foreignKey] : [];
   const extra = [...new Set([...linked, target.primaryKey])].filter((name) => !columns.some(({ as }) => as === name));

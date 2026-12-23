@@ -98,14 +98,9 @@ export interface UniqueInPivotOptions {
 export class DatabaseRules {
   constructor(private readonly adapter: Pick<OrmAdapter, 'metadata' | 'reads' | 'pivots'>) {}
 
-  /**
-   * Ids exist. By contract with RGC a list passes while at least one id exists;
-   * `requireAll` makes each missing id an error.
-   */
-  idsExist(options: IdsRuleOptions & { requireAll?: boolean }): ValidationRule {
-    return this.ids(options, null, (missing, ids) =>
-      options.requireAll || missing.length === ids.length ? missing : [],
-    );
+  /** Every id exists. RGC accepts a list while one id exists; that defect is not reproduced. */
+  idsExist(options: IdsRuleOptions): ValidationRule {
+    return this.ids(options, null, (missing) => missing);
   }
 
   /** Every id exists and is not trashed; otherwise the whole list is reported. */

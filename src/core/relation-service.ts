@@ -1,6 +1,6 @@
 import type { AttachMode } from './abilities.js';
 import { rejectAggregates } from './aggregate-spec.js';
-import { equals, keysIn } from './ast.js';
+import { keysIn } from './ast.js';
 import type { FilterNode } from './ast.js';
 import { badRequest, CoreHttpException, notFound } from './errors.js';
 import { exportColumns } from './export.js';
@@ -13,10 +13,11 @@ import { parseOptionalPagination } from './pagination.js';
 import type { PivotEntry, TransactionHandle } from './ports.js';
 import { entityKeys } from './read-params.js';
 import type { ReadParams } from './read-params.js';
+import { keyText, parseKey, recordsWith, uniqueRecordKeys } from './record-key.js';
 import type { RequestContext } from './request-context.js';
 import { envelope, plainRead, scopeOf } from './resource-reader.js';
 import type { ReadScope } from './resource-reader.js';
-import { ambiguousKey, ResourceService } from './resource-service.js';
+import { ResourceService } from './resource-service.js';
 import { runInTransactions } from './runtime.js';
 import { serializeRecord } from './serializer.js';
 import { isList, isRecord, keyOf, uniqueKeys } from './values.js';
@@ -90,7 +91,7 @@ export class RelationService {
     const { reader } = this.parent;
     const options = { endpoint: 'relation', scope: target.scope, single: true } as const;
     const prepared = await reader.prepare(target.model, params, request, options);
-    const record = await reader.first({ ...prepared, where: byId(target.model, relatedId) });
+    const record = await reader.first({ ...prepared, where: recordsWith(target.model, [parseKey(target.model, relatedId)]) });
     if (!record) throw relatedNotFound(target, relatedId);
     return serializeRecord(record);
   }
@@ -173,12 +174,12 @@ export class RelationService {
       const found = byKey(target.model, await this.find(target, ids, tx));
       const models: Row[] = [];
       for (const { id, values } of items) {
-        const record = found.get(keyOf(id));
+        const record = found.get(keyText(target.model, parseKey(target.model, id)));
         if (record) {
           models.push(serializeRecord(await target.service.save(record, values, tx(target.model.connection))));
         }
       }
-      const missing = uniqueKeys(ids).filter((id) => !found.has(keyOf(id)));
+      const missing = ids.filter((id) => !found.has(keyText(target.model, parseKey(target.model, id))));
       return {
         success: missing.length === 0,
         ...(models.length ? { models } : {}),
@@ -199,11 +200,20 @@ export class RelationService {
 
   async deleteMany(name: string, parentId: ParentId, body: unknown, request: RequestContext): Promise<Row> {
     const target = await this.target(name, parentId, request);
-    const ids = this.ids(target, body);
+    const { model } = target;
+    const keys = uniqueRecordKeys(
+      model,
+      this.ids(target, body).map((id) => {
+        const linked = isRecord(id) && model.keyColumns.length === 1 && (id[model.primaryKey] ?? null) === null;
+        return parseKey(model, linked ? id[target.relation.pivot?.relatedKey ?? ''] : id);
+      }),
+    );
     return this.write(target, async (tx) => {
-      const found = await this.find(target, ids, tx);
-      const known = byKey(target.model, found);
-      const missing = ids.filter((id) => !known.has(keyOf(id)));
+      const found = await this.find(target, keys, tx);
+      const known = byKey(model, found);
+      const missing = keys
+        .filter((key) => !known.has(keyText(model, key)))
+        .map((key) => (model.keyColumns.length === 1 ? key[model.primaryKey] : key));
       if (found.length) await this.unlink(target, found, tx);
       return {
         success: missing.length === 0,
@@ -271,7 +281,9 @@ export class RelationService {
 
   async detachMany(name: string, parentId: ParentId, body: unknown, request: RequestContext): Promise<Row> {
     const target = await this.manyToMany(name, parentId, request, 'detachRelation');
-    return this.detach(name, parentId, this.ids(target, body), request);
+    const { foreignKey } = target.relation;
+    const ids = this.ids(target, body).map((id) => (isRecord(id) ? (id[target.pivot.relatedKey] ?? id[foreignKey]) : id));
+    return this.detach(name, parentId, ids, request);
   }
 
   /** Changes the pivot of one link and returns the related record with it. */
@@ -336,7 +348,7 @@ export class RelationService {
     const id = parentId ?? this.userId(name, request);
     const record = await this.parent.reader.first({
       ...plainRead(parent),
-      where: keysIn(parent.primaryKey, [keyValue(parent, parent.primaryKey, id)]),
+      where: recordsWith(parent, [parseKey(parent, id)]),
     });
     if (!record) throw notFound(`${parent.name} with id ${id} not found`);
     const model = relation.target();
@@ -394,17 +406,18 @@ export class RelationService {
     });
   }
 
-  /** Related records by id, one per id: a partial composite key that matches several is refused. */
-  private async find(
+  /** Related records by id. */
+  private find(
     target: Target,
     ids: readonly unknown[],
     tx: (connection: string) => TransactionHandle,
   ): Promise<LoadedRecord[]> {
     const { model } = target;
-    const keys = uniqueKeys(ids.map((id) => keyValue(model, model.primaryKey, id)));
-    const found = await this.fetch(target, model.primaryKey, keys, tx);
-    if (byKey(model, found).size !== found.length) throw ambiguousKey(model);
-    return found;
+    const where = recordsWith(
+      model,
+      ids.map((id) => parseKey(model, id)),
+    );
+    return this.fetch(target, where, tx);
   }
 
   private findByLink(
@@ -412,17 +425,16 @@ export class RelationService {
     keys: readonly unknown[],
     tx: (connection: string) => TransactionHandle,
   ): Promise<LoadedRecord[]> {
-    return this.fetch(target, target.relation.foreignKey, keys, tx);
+    return this.fetch(target, keysIn(target.relation.foreignKey, keys), tx);
   }
 
   private async fetch(
     target: Target,
-    column: string,
-    keys: readonly unknown[],
+    where: FilterNode | null,
     tx: (connection: string) => TransactionHandle,
   ): Promise<LoadedRecord[]> {
     const { reader } = this.parent;
-    const prepared = { ...plainRead(target.model, target.scope), where: keysIn(column, keys) };
+    const prepared = { ...plainRead(target.model, target.scope), where };
     const handle = tx(target.model.connection);
     return reader.fetch(prepared, { where: await reader.resolveWhere(prepared, handle) }, handle);
   }
@@ -467,12 +479,7 @@ export class RelationService {
     let ids: unknown = data;
     if (isRecord(data)) ids = data[plural ?? 'ids'] ?? data['ids'] ?? Object.values(data).flat();
     if (!isList(ids)) throw badRequest('The request must carry a list of ids.');
-    const { primaryKey } = target.model;
-    return uniqueKeys(
-      ids.map((id) =>
-        keyValue(target.model, primaryKey, isRecord(id) ? (id[primaryKey] ?? id[target.relation.pivot?.relatedKey ?? '']) : id),
-      ),
-    );
+    return ids;
   }
 
   /** Links in any accepted form: ids, objects with the related key or `id`, or an `{id: pivot}` map. */
@@ -536,12 +543,8 @@ function mapEntries(target: ManyToMany, data: Row): unknown[] {
   }));
 }
 
-function byId(model: ModelDefinition, id: unknown): FilterNode {
-  return equals(model.primaryKey, keyValue(model, model.primaryKey, id));
-}
-
 function byKey(model: ModelDefinition, found: readonly LoadedRecord[]): Map<string, LoadedRecord> {
-  return new Map(found.map((record) => [keyOf(record.values[model.primaryKey]), record]));
+  return new Map(found.map((record) => [keyText(model, record.values), record]));
 }
 
 function relatedNotFound(target: Target, id: unknown): CoreHttpException {

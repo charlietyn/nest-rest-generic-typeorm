@@ -1,5 +1,5 @@
 import { rejectAggregates } from './aggregate-spec.js';
-import { equals, join, keysIn, notTrashed } from './ast.js';
+import { equals, join, notTrashed } from './ast.js';
 import type { FilterNode } from './ast.js';
 import { authorizeFields } from './authorization.js';
 import type { FieldWriteMode } from './authorization.js';
@@ -18,13 +18,14 @@ import { parsePagination } from './pagination.js';
 import type { TransactionHandle } from './ports.js';
 import { entityKeys, findEntityKey } from './read-params.js';
 import type { ReadParams } from './read-params.js';
+import { keyOfRow, keyText, parseKey, recordsWith, uniqueRecordKeys } from './record-key.js';
 import { SYSTEM_CONTEXT } from './request-context.js';
 import type { RequestContext } from './request-context.js';
 import { envelope, plainRead, ResourceReader } from './resource-reader.js';
 import type { PreparedRead } from './resource-reader.js';
 import type { CoreRuntime } from './runtime.js';
 import { serializeRecord } from './serializer.js';
-import { isEmpty, isList, isRecord, keyOf, uniqueKeys } from './values.js';
+import { isEmpty, isList, isRecord, text } from './values.js';
 import type { Row } from './values.js';
 
 export interface WriteResult {
@@ -111,15 +112,15 @@ export class ResourceService {
   async show(id: unknown, params: ReadParams = {}, request: RequestContext = SYSTEM_CONTEXT): Promise<Row> {
     rejectAggregates({ ...params }, 'show');
     const { model } = this;
-    const key = keyValue(model, model.primaryKey, id);
+    const key = parseKey(model, id);
     const prepared = await this.reader.prepare(model, params, request, { single: true });
     if (!isEmpty(params.hierarchy)) {
       hierarchyFieldOf(model, 'show');
       const options = parseShowHierarchy(params.hierarchy);
-      if (options) return this.trees.show(prepared, options, key);
+      if (options) return this.trees.show(prepared, options, key[model.primaryKey]);
     }
-    const record = await this.reader.first({ ...prepared, where: keysIn(model.primaryKey, [key]) });
-    if (!record) throw modelNotFound(model, [id]);
+    const record = await this.reader.first({ ...prepared, where: recordsWith(model, [key]) });
+    if (!record) throw modelNotFound(model, [keyText(model, key)]);
     return serializeRecord(record);
   }
 
@@ -176,14 +177,12 @@ export class ResourceService {
 
   /** Records with their key, or a 400 that names the one that lacks it. */
   keyedItems(items: unknown): { id: unknown; item: Row }[] {
-    const { primaryKey } = this.model;
+    const { keyColumns } = this.model;
     if (!isList(items)) throw badRequest('The request must carry a list of records.');
     return items.map((item, index) => {
-      const id = isRecord(item) ? item[primaryKey] : undefined;
-      if (!isRecord(item) || id === undefined || id === null) {
-        throw badRequest(`bulk-update: record ${index} has no '${primaryKey}'.`);
-      }
-      return { id, item };
+      const missing = isRecord(item) ? keyColumns.find((name) => (item[name] ?? null) === null) : keyColumns[0];
+      if (!isRecord(item) || missing !== undefined) throw badRequest(`bulk-update: record ${index} has no '${missing}'.`);
+      return { id: keyColumns.length === 1 ? item[keyColumns[0] ?? ''] : keyOfRow(this.model, item), item };
     });
   }
 
@@ -200,16 +199,16 @@ export class ResourceService {
     if (ids.length === 0) return { success: false };
     return this.write(async (tx) => {
       const { model } = this;
-      const { primaryKey } = model;
-      const keys = uniqueKeys(ids.map((id) => keyValue(model, primaryKey, isRecord(id) ? id[primaryKey] : id)));
+      const keys = uniqueRecordKeys(
+        model,
+        ids.map((id) => parseKey(model, id)),
+      );
       const records: LoadedRecord[] = [];
       const { batchSize } = this.runtime.config.relations;
       for (let index = 0; index < keys.length; index += batchSize) {
-        const where = join('and', [keysIn(primaryKey, keys.slice(index, index + batchSize)), notTrashed(model)]);
+        const where = join('and', [recordsWith(model, keys.slice(index, index + batchSize)), notTrashed(model)]);
         records.push(...(await this.reader.fetch(plainRead(model), { where }, tx)));
       }
-      const distinct = new Set(records.map((record) => keyOf(record.values[primaryKey])));
-      if (distinct.size !== records.length) throw ambiguousKey(model);
       if (records.length) await this.remove(records, tx);
       return { success: records.length > 0 };
     });
@@ -293,22 +292,21 @@ export class ResourceService {
   async save(record: LoadedRecord, values: Row, tx: TransactionHandle): Promise<LoadedRecord> {
     const { model } = this;
     if (Object.keys(values).length === 0) return record;
-    return new LoadedRecord(model, await this.runtime.adapter.writes.update(model, keyOfRow(record), values, tx));
+    return new LoadedRecord(model, await this.runtime.adapter.writes.update(model, keyOfRow(model, record.values), values, tx));
   }
 
   /** Soft or physical deletion, as the model declares. */
   async remove(records: readonly LoadedRecord[], tx: TransactionHandle): Promise<void> {
     const { model, runtime } = this;
-    const keys = records.map(keyOfRow);
+    const keys = records.map((record) => keyOfRow(model, record.values));
     if (model.softDeleteColumn === undefined) await runtime.adapter.writes.delete(model, keys, tx);
     else await runtime.adapter.writes.softDelete(model, keys, tx);
   }
 
   private async updateOne(id: unknown, values: Row, tx: TransactionHandle): Promise<WriteResult> {
     const { model } = this;
-    const column = model.fieldKeyUpdate ?? model.primaryKey;
     // Laravel updates through `firstOrFail`, whose message names no id.
-    const record = await this.findForWrite(id, 'active', tx, { column, named: false });
+    const record = await this.findForWrite(id, 'active', tx, { column: model.fieldKeyUpdate, named: false });
     return { success: true, model: serializeRecord(await this.save(record, values, tx)) };
   }
 
@@ -321,13 +319,13 @@ export class ResourceService {
     if (record.values[model.softDeleteColumn] === null) {
       return { success: true, model: serializeRecord(record), message: 'Record is not deleted.' };
     }
-    const row = await runtime.adapter.writes.restore(model, keyOfRow(record), tx);
+    const row = await runtime.adapter.writes.restore(model, keyOfRow(model, record.values), tx);
     return { success: true, model: serializeRecord(new LoadedRecord(model, row)) };
   }
 
   private async forceDeleteOne(id: unknown, tx: TransactionHandle): Promise<WriteResult> {
     const record = await this.findForWrite(id, 'any', tx);
-    await this.runtime.adapter.writes.delete(this.model, [keyOfRow(record)], tx);
+    await this.runtime.adapter.writes.delete(this.model, [keyOfRow(this.model, record.values)], tx);
     return { success: true, model: serializeRecord(record) };
   }
 
@@ -342,19 +340,20 @@ export class ResourceService {
     });
   }
 
-  /** The one record a write addresses. A partial composite key that matches several is refused. */
+  /** The one record a write addresses, by its key or by the unique column the model updates by. */
   private async findForWrite(
     id: unknown,
     rows: 'active' | 'any',
     tx: TransactionHandle,
-    { column = this.model.primaryKey, named = true }: { column?: string; named?: boolean } = {},
+    { column, named = true }: { column?: string | undefined; named?: boolean } = {},
   ): Promise<LoadedRecord> {
     const { model } = this;
-    const byId: FilterNode = equals(column, keyValue(model, column, id));
+    const byId: FilterNode | null =
+      column === undefined ? recordsWith(model, [parseKey(model, id)]) : equals(column, keyValue(model, column, id));
     const where = join('and', [byId, rows === 'active' ? notTrashed(model) : null]);
     const [record, another] = await this.reader.fetch(plainRead(model), { where, limit: 2 }, tx);
-    if (!record) throw modelNotFound(model, named ? [id] : []);
-    if (another) throw ambiguousKey(model);
+    if (!record) throw modelNotFound(model, named ? [isRecord(id) ? keyText(model, id) : id] : []);
+    if (another) throw badRequest(`Several ${model.name} records have ${column ?? 'the id'} '${text(id)}'.`);
     return record;
   }
 
@@ -362,10 +361,7 @@ export class ResourceService {
   private async afterRemoval(record: LoadedRecord, tx: TransactionHandle): Promise<LoadedRecord> {
     const { model } = this;
     if (model.softDeleteColumn === undefined || isHidden(model, model.softDeleteColumn)) return record;
-    const where = join(
-      'and',
-      model.keyColumns.map((name) => keysIn(name, [record.values[name]])),
-    );
+    const where = recordsWith(model, [keyOfRow(model, record.values)]);
     const [trashed] = await this.reader.fetch(plainRead(model), { where, limit: 1 }, tx);
     return trashed ?? record;
   }
@@ -381,16 +377,6 @@ export class ResourceService {
     }
     return Object.prototype.hasOwnProperty.call(payload, '0') ? payload : undefined;
   }
-}
-
-export function keyOfRow(record: LoadedRecord): Row {
-  return Object.fromEntries(record.model.keyColumns.map((name) => [name, record.values[name]]));
-}
-
-export function ambiguousKey(model: ModelDefinition): Error {
-  return badRequest(
-    `${model.name} has a composite key (${model.keyColumns.join(', ')}): this id matches several records.`,
-  );
 }
 
 function ordered(row: Row, names: Iterable<string>): Row {
