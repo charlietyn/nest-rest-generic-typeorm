@@ -1,7 +1,7 @@
 import { assertVisible, isHidden } from './column-guard.js';
 import { CoreConfigurationError } from './errors.js';
 import type { ModelDefinition } from './metadata.js';
-import { isList, text } from './values.js';
+import { isList, isNumeric, text } from './values.js';
 import type { Row } from './values.js';
 
 export interface ExportTable {
@@ -58,6 +58,18 @@ function sheetCell(value: unknown): string | number | boolean | null {
   const content = cell(value);
   const numeric = typeof content === 'string' && /^-?(0|[1-9]\d{0,14})(\.\d+)?$/.test(content);
   return numeric && content.replace(/\D/g, '').length <= 15 ? Number(content) : content;
+}
+
+/** Quoted CSV. Text a spreadsheet would run as a formula is escaped with an apostrophe. */
+export function csvOf(table: ExportTable): Buffer {
+  const quote = (value: unknown): string => {
+    const content = cell(value);
+    if (content === null) return '""';
+    const formula = typeof content === 'string' && /^[=+\-@\t\r]/.test(content) && !isNumeric(content);
+    return `"${(formula ? `'${content}` : text(content)).replace(/"/g, '""')}"`;
+  };
+  const rows = table.rows.map((row) => table.columns.map((column) => row[column]));
+  return Buffer.from([table.columns, ...rows].map((row) => `${row.map(quote).join(',')}\n`).join(''), 'utf8');
 }
 
 /** `Content-Disposition` with an ASCII name and, when it differs, the exact one. */

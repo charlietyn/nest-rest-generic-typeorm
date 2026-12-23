@@ -25,6 +25,7 @@ export interface RelationOptions {
 /** Contract declarations of a model (the constants an Eloquent model carries). */
 export interface ModelOptions {
   model?: string;
+  qualifiedName?: string;
   connection?: string;
   /** Relations a client may load, filter, order and aggregate by. */
   relations?: readonly string[];
@@ -121,6 +122,7 @@ export function defineModel(
   const definition: ModelDefinition = {
     ref: source.ref,
     name: source.name,
+    ...(options.qualifiedName === undefined ? {} : { qualifiedName: options.qualifiedName }),
     modelKey: options.model ?? source.name,
     table: source.table,
     ...(source.schema === undefined ? {} : { schema: source.schema }),

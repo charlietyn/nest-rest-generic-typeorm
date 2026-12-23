@@ -1,4 +1,5 @@
 import { badRequest } from './errors.js';
+import { qualifiedName } from './metadata.js';
 import type { ModelDefinition } from './metadata.js';
 import { parsePagination } from './pagination.js';
 import type { CoreConfig } from './config.js';
@@ -27,7 +28,7 @@ export interface TreeNode {
 export function hierarchyFieldOf(model: ModelDefinition, operation: 'listing' | 'show'): string {
   if (model.hierarchyField !== undefined) return model.hierarchyField;
   throw badRequest(
-    `Model ${model.name} does not support hierarchical ${operation}. ` +
+    `Model ${qualifiedName(model)} does not support hierarchical ${operation}. ` +
       'Define const HIERARCHY_FIELD_ID to enable this feature.',
   );
 }

@@ -34,7 +34,7 @@ export class HierarchyReader {
     const field = hierarchyFieldOf(model, 'show');
     const read = withTreeColumns(prepared, field);
     const record = await this.reader.first({ ...read, where: keysIn(model.primaryKey, [id]) });
-    if (!record) throw modelNotFound(model.name, [id]);
+    if (!record) throw modelNotFound(model, [id]);
     const single = buildTree(this.nodes([record], field), options)[0] ?? serializeRecord(record);
     if (options.mode === 'node_only') return single;
     const mode = options.mode;

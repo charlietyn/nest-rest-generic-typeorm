@@ -69,7 +69,7 @@ export function toBoolean(value: unknown): boolean | undefined {
   return undefined;
 }
 
-/** A flag as PHP reads it in a condition: any non-empty value counts. */
+/** A flag as PHP reads it in a condition: anything but empty or `0` counts, even the text `false`. */
 export function isTruthy(value: unknown): boolean {
-  return toBoolean(value) ?? !isEmpty(value);
+  return !isEmpty(value);
 }

@@ -44,16 +44,17 @@ export class RestExceptionFilter implements ExceptionFilter {
       this.logger.error(`Error after the response started: ${describe(exception)}`);
       return;
     }
-    const request = http.getRequest<{ url?: string; originalUrl?: string }>();
-    const { status, body } = this.answer(exception, (request.originalUrl ?? request.url ?? '').split('?', 1)[0] ?? '');
+    const request = http.getRequest<RoutedRequest>();
+    const path = (request.originalUrl ?? request.url ?? '').split('?', 1)[0] ?? '';
+    const { status, body } = this.answer(exception, path, request);
     const sent = response.status(status);
     if (typeof sent.json === 'function') sent.json(body);
     else sent.send(body);
   }
 
-  private answer(exception: unknown, path: string): Answer {
+  private answer(exception: unknown, path: string, request: RoutedRequest): Answer {
     const id = randomUUID();
-    if (exception instanceof HttpException) return this.http(exception, id, path);
+    if (exception instanceof HttpException) return this.http(exception, id, path, request);
 
     const status = frameworkStatus(exception);
     if (status !== undefined) return { status, body: this.envelope(id, 'The request could not be read.') };
@@ -65,21 +66,30 @@ export class RestExceptionFilter implements ExceptionFilter {
     return { status: 500, body: this.envelope(id, 'Request processing error') };
   }
 
-  private http(exception: HttpException, id: string, path: string): Answer {
+  private http(exception: HttpException, id: string, path: string, request: RoutedRequest): Answer {
     const status = exception.getStatus();
     const body = exception.getResponse();
     if (status >= 500) this.logger.error(`[${id}] ${describe(exception)}`, exception.stack);
     // Bodies that already have their public shape: validation errors, relation not found.
-    if (isRecord(body) && (body['success'] === false || isRecord(body['error']))) {
+    if (isRecord(body) && isPublic(body)) {
       const final = body['errors'] === undefined ? body : { ...body, timestamp: timestamp() };
       return { status, body: final };
     }
     const raw: unknown = isRecord(body) ? body['message'] : body;
-    let message = Array.isArray(raw) ? raw.map(text).join(', ') : text(raw);
-    if (status === 404 && /^Cannot [A-Z]+ \//.test(message)) {
-      message = `The route ${path.replace(/^\//, '')} could not be found.`;
-    }
+    const message = Array.isArray(raw) ? raw.map(text).join(', ') : text(raw);
+    if (status === 404 && /^Cannot [A-Z]+ \//.test(message)) return this.unrouted(id, path, request);
     return { status, body: this.envelope(id, message || 'Request processing error') };
+  }
+
+  /** 405 when the path exists with other verbs, as Laravel; 404 otherwise. */
+  private unrouted(id: string, path: string, request: RoutedRequest): Answer {
+    const route = path.replace(/^\//, '');
+    const verbs = supportedVerbs(request, path);
+    if (verbs.length === 0) return { status: 404, body: this.envelope(id, `The route ${route} could not be found.`) };
+    const message =
+      `The ${request.method ?? ''} method is not supported for route ${route}. ` +
+      `Supported methods: ${verbs.join(', ')}.`;
+    return { status: 405, body: this.envelope(id, message) };
   }
 
   private database(driver: DriverError, id: string): Answer {
@@ -110,6 +120,42 @@ export class RestExceptionFilter implements ExceptionFilter {
       ...(meta ? { meta: { note: `Error ID: ${id}` } } : {}),
     };
   }
+}
+
+/** A body in its final shape: `{success: false}`, `{error: {...}}` or an application's `{error: 'CODE', ...}`. */
+function isPublic(body: Record<string, unknown>): boolean {
+  if (body['success'] === false || isRecord(body['error'])) return true;
+  // Nest's own bodies also carry a textual `error`, always next to `statusCode`.
+  return typeof body['error'] === 'string' && !('statusCode' in body);
+}
+
+interface RouterLayer {
+  route?: { methods?: Record<string, boolean> };
+  match?(path: string): boolean;
+}
+
+interface RoutedRequest {
+  method?: string;
+  url?: string;
+  originalUrl?: string;
+  app?: { router?: { stack?: readonly RouterLayer[] } };
+}
+
+const VERBS = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'];
+
+/** Verbs Express has for a path. Empty with other servers, which then answer 404. */
+function supportedVerbs(request: RoutedRequest, path: string): string[] {
+  const found = new Set<string>();
+  try {
+    for (const layer of request.app?.router?.stack ?? []) {
+      if (!layer.route?.methods || !layer.match?.(path)) continue;
+      for (const [verb, enabled] of Object.entries(layer.route.methods)) if (enabled) found.add(verb.toUpperCase());
+    }
+  } catch {
+    return []; // An undecodable path matches nothing.
+  }
+  if (found.has('GET')) found.add('HEAD');
+  return VERBS.filter((verb) => found.has(verb));
 }
 
 /** Client errors raised by the HTTP layer itself (malformed JSON, body too large). */

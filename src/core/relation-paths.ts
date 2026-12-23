@@ -1,5 +1,6 @@
 import type { CoreConfig } from './config.js';
 import { badRequest, CoreHttpException } from './errors.js';
+import { qualifiedName } from './metadata.js';
 import type { ModelDefinition, RelationDefinition } from './metadata.js';
 import { decodeJson } from './json-parameter.js';
 import { isList, isRecord } from './values.js';
@@ -22,7 +23,7 @@ export function allowedRelations(model: ModelDefinition, config: Filtering): rea
 /** Existing relation whose name was already whitelisted. */
 export function relationOf(model: ModelDefinition, name: string): RelationDefinition {
   const relation = Object.prototype.hasOwnProperty.call(model.relations, name) ? model.relations[name] : undefined;
-  if (!relation) throw badRequest(`Relation '${name}' does not exist on model ${model.name}.`);
+  if (!relation) throw badRequest(`Relation '${name}' does not exist on model ${qualifiedName(model)}.`);
   return relation;
 }
 
@@ -30,7 +31,7 @@ export function assertDeclaresRelations(model: ModelDefinition, config: Filterin
   if (model.allowedRelations || !config.strictRelations) return;
   throw new CoreHttpException(
     500,
-    `Model ${model.name} must define const RELATIONS for security. ` +
+    `Model ${qualifiedName(model)} must define const RELATIONS for security. ` +
       "Set 'filtering.strict_relations' => false to auto-detect (not recommended).",
   );
 }
@@ -61,7 +62,7 @@ export const deniedForLoading = (name: string, _model: ModelDefinition, allowed:
   `Relation '${name}' is not allowed. Allowed: ${allowed.join(', ')}`;
 
 export const deniedForFiltering = (name: string, model: ModelDefinition, allowed: readonly string[]): string =>
-  `Relation '${name}' is not allowed for filtering on model ${model.name}. Allowed relations: ${allowed.join(', ')}`;
+  `Relation '${name}' is not allowed for filtering on model ${qualifiedName(model)}. Allowed relations: ${allowed.join(', ')}`;
 
 export const deniedForOrdering = (name: string, model: ModelDefinition, allowed: readonly string[]): string =>
   `Relation '${name}' is not allowed for ordering on ${model.name}. Allowed: ${allowed.length ? allowed.join(', ') : '(none)'}`;

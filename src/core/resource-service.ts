@@ -2,6 +2,7 @@ import { rejectAggregates } from './aggregate-spec.js';
 import { equals, join, keysIn, notTrashed } from './ast.js';
 import type { FilterNode } from './ast.js';
 import { authorizeFields } from './authorization.js';
+import type { FieldWriteMode } from './authorization.js';
 import type { CacheOptions } from './cache.js';
 import { isHidden } from './column-guard.js';
 import { badRequest, modelNotFound } from './errors.js';
@@ -39,6 +40,8 @@ export interface BulkResult {
 
 export interface ResourceOptions {
   cache?: CacheOptions;
+  /** Enforces `fieldsByRole` on this resource, whatever the runtime's default. */
+  fieldWriteMode?: FieldWriteMode;
 }
 
 /** CRUD, bulk, soft delete, tree and export operations of one model. Usable outside HTTP. */
@@ -116,7 +119,7 @@ export class ResourceService {
       if (options) return this.trees.show(prepared, options, key);
     }
     const record = await this.reader.first({ ...prepared, where: keysIn(model.primaryKey, [key]) });
-    if (!record) throw modelNotFound(model.name, [id]);
+    if (!record) throw modelNotFound(model, [id]);
     return serializeRecord(record);
   }
 
@@ -248,8 +251,10 @@ export class ResourceService {
   fillable(payload: unknown, request: RequestContext): Row {
     if (!isRecord(payload)) throw badRequest('Bad Request:Params must be an array or object value');
     const { runtime, model } = this;
-    const denied = request.internal ? [] : runtime.fieldAuthorizer.deniedFields(model, request.user);
-    const allowed = authorizeFields(payload, denied, runtime.fieldWriteMode);
+    const mode = this.options.fieldWriteMode ?? runtime.fieldWriteMode;
+    const denied =
+      request.internal || mode === 'off' ? [] : runtime.fieldAuthorizer.deniedFields(model, request.user);
+    const allowed = authorizeFields(payload, denied, mode);
     return Object.fromEntries(
       Object.entries(allowed).filter(([name, value]) => value !== undefined && model.fillable.includes(name)),
     );
@@ -302,7 +307,8 @@ export class ResourceService {
   private async updateOne(id: unknown, values: Row, tx: TransactionHandle): Promise<WriteResult> {
     const { model } = this;
     const column = model.fieldKeyUpdate ?? model.primaryKey;
-    const record = await this.findForWrite(id, 'active', tx, column);
+    // Laravel updates through `firstOrFail`, whose message names no id.
+    const record = await this.findForWrite(id, 'active', tx, { column, named: false });
     return { success: true, model: serializeRecord(await this.save(record, values, tx)) };
   }
 
@@ -341,14 +347,13 @@ export class ResourceService {
     id: unknown,
     rows: 'active' | 'any',
     tx: TransactionHandle,
-    column = this.model.primaryKey,
+    { column = this.model.primaryKey, named = true }: { column?: string; named?: boolean } = {},
   ): Promise<LoadedRecord> {
     const { model } = this;
     const byId: FilterNode = equals(column, keyValue(model, column, id));
     const where = join('and', [byId, rows === 'active' ? notTrashed(model) : null]);
     const [record, another] = await this.reader.fetch(plainRead(model), { where, limit: 2 }, tx);
-    // `firstOrFail` names no id; `findOrFail` does.
-    if (!record) throw modelNotFound(model.name, column === model.fieldKeyUpdate ? [] : [id]);
+    if (!record) throw modelNotFound(model, named ? [id] : []);
     if (another) throw ambiguousKey(model);
     return record;
   }

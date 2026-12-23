@@ -19,9 +19,10 @@ export function parsePagination(
   perPage: number,
   config: CoreConfig['filtering'],
 ): PageRequest | null {
-  if (pagination === null || pagination === undefined) return null;
+  if (pagination === null || pagination === undefined || pagination === '') return null;
   const options = decodeRecord(pagination, 'pagination', config.rejectInvalidJson);
-  const sizeKey = Object.keys(options).find((key) => key.toLowerCase() === 'pagesize');
+  const sizeKey =
+    'pageSize' in options ? 'pageSize' : Object.keys(options).find((key) => key.toLowerCase() === 'pagesize');
   const requested = sizeKey === undefined ? undefined : options[sizeKey];
   const size = pageSize(requested, perPage);
   if (options['infinity'] === true) return { mode: 'cursor', cursor: options['cursor'], size };

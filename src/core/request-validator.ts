@@ -8,6 +8,8 @@ export interface ValidationInput {
   readonly model: ModelDefinition;
   /** Relation being written, when the endpoint belongs to one. */
   readonly relation?: string;
+  /** Owner of that relation, for rules such as "unique within this parent". `id` is `null` for the caller. */
+  readonly parent?: { readonly model: ModelDefinition; readonly id: string | number | null };
   /** Id in the path. */
   readonly id?: unknown;
   readonly payload: unknown;

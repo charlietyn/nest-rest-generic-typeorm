@@ -1,4 +1,6 @@
 import { HttpException } from '@nestjs/common';
+import { qualifiedName } from './metadata.js';
+import type { ModelDefinition } from './metadata.js';
 
 /**
  * Error raised by the core. `getResponse()` is the JSON body; `raw` bodies are
@@ -31,9 +33,12 @@ export function notFound(message: string): CoreHttpException {
 }
 
 /** `findOrFail` / `firstOrFail`: same text as Eloquent's ModelNotFoundException. */
-export function modelNotFound(model: string, ids: readonly unknown[] = []): CoreHttpException {
+export function modelNotFound(
+  model: Pick<ModelDefinition, 'name' | 'qualifiedName'>,
+  ids: readonly unknown[] = [],
+): CoreHttpException {
   const suffix = ids.length ? ` ${ids.map((id) => String(id)).join(', ')}` : '.';
-  return new CoreHttpException(404, `No query results for model [${model}]${suffix}`);
+  return new CoreHttpException(404, `No query results for model [${qualifiedName(model)}]${suffix}`);
 }
 
 /** Validation failure: 406 with one entry per offending field. */

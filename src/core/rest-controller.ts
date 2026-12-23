@@ -12,16 +12,16 @@ import {
 import { attachMode, RELATION_PARAMETER, RestEndpoint } from './abilities.js';
 import type { AttachMode, RestEndpointMetadata } from './abilities.js';
 import { badRequest, notFound } from './errors.js';
-import { contentDisposition, exportFilename } from './export.js';
+import { contentDisposition, csvOf, exportFilename } from './export.js';
 import type { ExportTable } from './export.js';
-import type { ModelDefinition } from './metadata.js';
 import { entityKeys, expandBrackets, readParams, resolveBulkIds } from './read-params.js';
 import type { ReadParams } from './read-params.js';
 import { RelationService } from './relation-service.js';
 import type { ParentId, RelationEndpoints } from './relation-service.js';
 import type { HttpRequest, RequestContext } from './request-context.js';
+import type { ValidationInput } from './request-validator.js';
 import type { ResourceService } from './resource-service.js';
-import { isRecord } from './values.js';
+import { isRecord, text } from './values.js';
 
 export type RestOperation = 'list' | 'read' | 'create' | 'update' | 'delete';
 
@@ -50,12 +50,12 @@ export const REST_ENDPOINTS = {
   show: { action: 'show', abilities: ['show'] },
   store: { action: 'store', abilities: ['store'], scenario: 'create', bulkScenario: 'bulk_create' },
   update: { action: 'update', abilities: ['update'], scenario: 'update' },
-  destroy: { action: 'destroy', abilities: ['destroy'], scenario: 'delete' },
+  destroy: { action: 'destroy', abilities: ['destroy'] },
   validate: { action: 'validate', abilities: ['store', 'update'], scenario: 'create', bulkScenario: 'bulk_create' },
   bulkUpdate: { action: 'bulk-update', abilities: ['update'], scenario: 'bulk_update' },
   exportExcel: { action: 'export-excel', abilities: ['export'] },
   exportPdf: { action: 'export-pdf', abilities: ['export'] },
-  deleteById: { action: 'delete-by-id', abilities: ['destroy'], scenario: 'bulk_delete' },
+  deleteById: { action: 'delete-by-id', abilities: ['destroy'] },
   restore: { action: 'restore', abilities: ['restore'] },
   restoreMultiple: { action: 'restore-multiple', abilities: ['restore'] },
   forceDelete: { action: 'force-delete', abilities: ['force-delete'] },
@@ -175,8 +175,7 @@ export abstract class RestController {
   @RestEndpoint(REST_ENDPOINTS.deleteById)
   async deleteById(@Req() request: HttpRequest): Promise<unknown> {
     this.allow('delete', request);
-    const payload = await this.validated(request, REST_ENDPOINTS.deleteById.scenario);
-    return this.service.destroyMany(this.bulkIds(payload));
+    return this.service.destroyMany(this.bulkIds(request.body));
   }
 
   @Post('restore')
@@ -362,7 +361,7 @@ export abstract class RestController {
     @Param('parent_id') parentId: string,
     @Param('relation') relation: string,
   ): Promise<unknown> {
-    const payload = await this.validatedRelation(request, relation, REST_ENDPOINTS.bulkUpdatePivot.scenario);
+    const payload = await this.validatedRelation(request, relation, parentId, REST_ENDPOINTS.bulkUpdatePivot.scenario);
     return this.relations.updatePivots(relation, parentId, payload, this.context(request));
   }
 
@@ -374,7 +373,7 @@ export abstract class RestController {
     @Param('relation') relation: string,
     @Param('related_id') relatedId: string,
   ): Promise<unknown> {
-    const payload = await this.validatedRelation(request, relation, REST_ENDPOINTS.updatePivot.scenario, relatedId);
+    const payload = await this.validatedRelation(request, relation, parentId, REST_ENDPOINTS.updatePivot.scenario, relatedId);
     return this.relations.updatePivot(relation, parentId, relatedId, payload, this.context(request));
   }
 
@@ -396,18 +395,19 @@ export abstract class RestController {
     @Param('parent_id') parentId: string,
     @Param('relation') relation: string,
   ): Promise<unknown> {
-    const payload = await this.validatedRelation(request, relation, REST_ENDPOINTS.bulkDetach.scenario);
+    const payload = await this.validatedRelation(request, relation, parentId, REST_ENDPOINTS.bulkDetach.scenario);
     return this.relations.detachMany(relation, parentId, payload, this.context(request));
   }
 
   @Delete(':parent_id/:relation/detach/:related_id')
   @RestEndpoint(REST_ENDPOINTS.detach)
-  detach(
+  async detach(
     @Req() request: HttpRequest,
     @Param('parent_id') parentId: string,
     @Param('relation') relation: string,
     @Param('related_id') relatedId: string,
   ): Promise<unknown> {
+    await this.validatedRelation(request, relation, parentId, REST_ENDPOINTS.detach.scenario, relatedId);
     return this.relations.detach(relation, parentId, [relatedId], this.context(request));
   }
 
@@ -454,6 +454,11 @@ export abstract class RestController {
     const query = expandBrackets(isRecord(request.query) ? request.query : {});
     const params = { ...this.params(request, 'relation'), columns: query['columns'] };
     const table = await this.relations.exportTable(relation, parentId, params, this.context(request));
+    // As in Laravel, the requested extension decides: `skills.csv` is a CSV file.
+    if (format === 'xlsx' && /\.csv$/i.test(text(query['filename']))) {
+      const disposition = contentDisposition(exportFilename(query['filename'], 'export.csv'));
+      return new StreamableFile(csvOf(table), { type: 'text/plain; charset=utf-8', disposition });
+    }
     return this.file(table, format, exportFilename(query['filename'], `export.${format}`));
   }
 
@@ -465,7 +470,7 @@ export abstract class RestController {
     bulk: boolean,
   ): Promise<unknown> {
     const { scenario } = bulk ? REST_ENDPOINTS.relationBulkCreate : REST_ENDPOINTS.relationCreate;
-    const payload = await this.validatedRelation(request, relation, scenario);
+    const payload = await this.validatedRelation(request, relation, parentId, scenario);
     return this.relations.create(relation, parentId, payload, bulk, this.context(request));
   }
 
@@ -477,24 +482,30 @@ export abstract class RestController {
     relatedId: string,
   ): Promise<unknown> {
     const { scenario } = REST_ENDPOINTS.relationUpdate;
-    const payload = await this.validatedRelation(request, relation, scenario, relatedId);
+    const payload = await this.validatedRelation(request, relation, parentId, scenario, relatedId);
     return this.relations.update(relation, parentId, relatedId, payload, this.context(request));
   }
 
   /** @internal */
   async updateRelations(request: HttpRequest, relation: string, parentId: ParentId): Promise<unknown> {
-    const payload = await this.validatedRelation(request, relation, REST_ENDPOINTS.relationBulkUpdate.scenario);
+    const payload = await this.validatedRelation(request, relation, parentId, REST_ENDPOINTS.relationBulkUpdate.scenario);
     return this.relations.updateMany(relation, parentId, payload, this.context(request));
   }
 
   /** @internal */
-  deleteRelation(request: HttpRequest, relation: string, parentId: ParentId, relatedId: string): Promise<unknown> {
+  async deleteRelation(
+    request: HttpRequest,
+    relation: string,
+    parentId: ParentId,
+    relatedId: string,
+  ): Promise<unknown> {
+    await this.validatedRelation(request, relation, parentId, REST_ENDPOINTS.relationDelete.scenario, relatedId);
     return this.relations.delete(relation, parentId, relatedId, this.context(request));
   }
 
   /** @internal */
   async deleteRelations(request: HttpRequest, relation: string, parentId: ParentId): Promise<unknown> {
-    const payload = await this.validatedRelation(request, relation, REST_ENDPOINTS.relationBulkDelete.scenario);
+    const payload = await this.validatedRelation(request, relation, parentId, REST_ENDPOINTS.relationBulkDelete.scenario);
     return this.relations.deleteMany(relation, parentId, payload, this.context(request));
   }
 
@@ -504,7 +515,7 @@ export abstract class RestController {
     parentId: ParentId,
     mode: AttachMode,
   ): Promise<unknown> {
-    const payload = await this.validatedRelation(request, relation, ATTACH_SCENARIOS[mode]);
+    const payload = await this.validatedRelation(request, relation, parentId, ATTACH_SCENARIOS[mode]);
     return this.relations.attach(relation, parentId, payload, mode, this.context(request));
   }
 
@@ -522,7 +533,7 @@ export abstract class RestController {
   protected async validated(
     request: HttpRequest,
     scenario: string,
-    target: { model?: ModelDefinition; relation?: string; id?: unknown } = {},
+    target: Partial<Pick<ValidationInput, 'model' | 'relation' | 'parent' | 'id'>> = {},
   ): Promise<unknown> {
     const { validator } = this.service.runtime;
     if (!validator) return request.body;
@@ -530,6 +541,7 @@ export abstract class RestController {
       scenario,
       model: target.model ?? this.service.model,
       ...(target.relation === undefined ? {} : { relation: target.relation }),
+      ...(target.parent === undefined ? {} : { parent: target.parent }),
       ...(target.id === undefined ? {} : { id: target.id }),
       payload: request.body,
       request: this.context(request),
@@ -539,10 +551,12 @@ export abstract class RestController {
   private validatedRelation(
     request: HttpRequest,
     relation: string,
+    parentId: ParentId,
     scenario: string,
     id?: unknown,
   ): Promise<unknown> {
-    return this.validated(request, scenario, { model: this.relations.relatedModel(relation), relation, id });
+    const parent = { model: this.service.model, id: parentId };
+    return this.validated(request, scenario, { model: this.relations.relatedModel(relation), relation, parent, id });
   }
 
   /** The body decides whether it carries one record or many; it cannot choose the rules. */

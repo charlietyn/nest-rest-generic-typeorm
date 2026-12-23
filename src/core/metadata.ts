@@ -74,6 +74,8 @@ export interface ModelDefinition {
   readonly ref: ModelRef;
   /** Class name, used in messages. */
   readonly name: string;
+  /** Longer name for the errors where Laravel quotes the class path. Default: `name`. */
+  readonly qualifiedName?: string;
   /** Eloquent `MODEL`: the entity key of bulk bodies. */
   readonly modelKey: string;
   readonly table: string;
@@ -107,6 +109,11 @@ export interface ModelDefinition {
 
 export function isToOne(relation: RelationDefinition): boolean {
   return relation.kind === 'belongsTo' || relation.kind === 'hasOne';
+}
+
+/** Name used where Laravel quotes the class path. */
+export function qualifiedName(model: Pick<ModelDefinition, 'name' | 'qualifiedName'>): string {
+  return model.qualifiedName ?? model.name;
 }
 
 /** `schema.table` when the model has a schema. */
