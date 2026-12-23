@@ -52,6 +52,7 @@ app.useGlobalFilters(new RestExceptionFilter({ driverError: (error) => adapter.d
   `/detach` and `/pivot` exist in both cases.
 - **`reparent: true`** lets an update move a record to another parent. Off by default.
 - **Validation** is a `RequestValidator`. Its `scenario` comes from the handler, never from the request.
+  A list in a create body arrives as `bulk_create`: refuse a scenario you have no rules for, never let it through.
   `parent` carries the model and id of the parent in relation routes. `DatabaseRules` has the database rules.
 - **Permissions**: `requiredAbilities(handler, request)` tells a guard what a request needs, and
   `listAbilities(Controller, relations)` what a controller can ask for.
