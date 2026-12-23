@@ -8,6 +8,7 @@ import type { CacheOptions } from '../../../src/core/cache.js';
 import { RestExceptionFilter } from '../../../src/core/exception-filter.js';
 import type { ModelRef } from '../../../src/core/metadata.js';
 import type { HttpRequest } from '../../../src/core/request-context.js';
+import type { OrmAdapter } from '../../../src/core/ports.js';
 import { useLaravelBodies } from '../../../src/core/request-input.js';
 import { ResourceService } from '../../../src/core/resource-service.js';
 import { REST_ENDPOINTS, RestController, UserRelationRoutes } from '../../../src/core/rest-controller.js';
@@ -194,9 +195,9 @@ function controllers(runtime: CoreRuntime) {
 @Module({})
 class CatalogModule {}
 
-export interface CatalogApp {
+export interface CatalogApp<Adapter extends OrmAdapter = MemoryAdapter> {
   app: INestApplication;
-  adapter: MemoryAdapter;
+  adapter: Adapter;
   runtime: CoreRuntime;
   validator: CatalogValidator;
   /** Lines the server logged: what a client must not see. */
@@ -208,10 +209,17 @@ export interface CatalogAppOptions extends Omit<Partial<CoreRuntimeOptions>, 'ad
 }
 
 /** The contract's application on the in-memory adapter: same routes, same data, real HTTP. */
-export async function createCatalogApp(options: CatalogAppOptions = {}): Promise<CatalogApp> {
-  const adapter = options.adapter ?? createCatalogAdapter();
+export function createCatalogApp(options: CatalogAppOptions = {}): Promise<CatalogApp> {
+  return serveCatalog({ ...options, adapter: options.adapter ?? createCatalogAdapter() });
+}
+
+/** The same application on any adapter that knows the catalog's models. */
+export async function serveCatalog<Adapter extends OrmAdapter>(
+  options: CoreRuntimeOptions & { adapter: Adapter },
+): Promise<CatalogApp<Adapter>> {
+  const { adapter } = options;
   const validator = new CatalogValidator(adapter, catalogRules);
-  const settings: CoreRuntimeOptions = { validator, userModel: Users, ...options, adapter };
+  const settings: CoreRuntimeOptions = { validator, userModel: Users, ...options };
   const runtime = createCoreRuntime(settings);
   const logs: string[] = [];
   const record = (...values: unknown[]): void => void logs.push(values.map(String).join(' '));

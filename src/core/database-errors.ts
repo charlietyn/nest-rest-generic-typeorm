@@ -1,4 +1,5 @@
 import type { Dialect, DriverError } from './ports.js';
+import { InvalidColumnValueError } from './column-values.js';
 import { isRecord } from './values.js';
 
 export type DatabaseErrorType =
@@ -49,6 +50,7 @@ const POSTGRES: Codes = {
   '23514': 'check',
   '22001': 'too_long',
   '22P02': 'invalid_type',
+  '22021': 'invalid_type',
   '22007': 'invalid_type',
   '22008': 'invalid_type',
   '2201B': 'invalid_type',
@@ -67,6 +69,7 @@ const MYSQL: Codes = {
   '1406': 'too_long',
   '1366': 'invalid_type',
   '1292': 'invalid_type',
+  '1525': 'invalid_type',
   '1139': 'invalid_type',
   '3685': 'invalid_type',
   '3691': 'invalid_type',
@@ -89,8 +92,12 @@ const MSSQL: Codes = {
   '2628': 'too_long',
   '245': 'invalid_type',
   '241': 'invalid_type',
+  '242': 'invalid_type',
+  '295': 'invalid_type',
+  '8023': 'invalid_type',
   '8114': 'invalid_type',
   '8115': 'out_of_range',
+  '248': 'out_of_range',
   '1205': 'conflict',
   '1222': 'conflict',
   '233': 'connection',
@@ -103,6 +110,7 @@ const SQLITE: Codes = {
   SQLITE_CONSTRAINT_FOREIGNKEY: 'foreign_key',
   SQLITE_CONSTRAINT_NOTNULL: 'not_null',
   SQLITE_CONSTRAINT_CHECK: 'check',
+  SQLITE_MISMATCH: 'invalid_type',
   SQLITE_BUSY: 'conflict',
   SQLITE_LOCKED: 'conflict',
   SQLITE_CANTOPEN: 'connection',
@@ -186,7 +194,7 @@ export function detectDriverError(error: unknown): DriverError | null {
     const current = pending.shift();
     if (!isRecord(current) || seen.has(current)) continue;
     seen.add(current);
-    const found = fromDriver(current);
+    const found = current instanceof InvalidColumnValueError ? current.driver : fromDriver(current);
     if (found) return found;
     pending.push(current['driverError'], current['original'], current['parent'], current['cause'], current['previous']);
   }

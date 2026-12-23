@@ -6,6 +6,7 @@ export * from './ast.js';
 export * from './authorization.js';
 export * from './cache.js';
 export * from './column-guard.js';
+export * from './column-values.js';
 export * from './config.js';
 export * from './cross-connection.js';
 export * from './database-errors.js';

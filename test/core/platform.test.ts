@@ -7,6 +7,7 @@ import {
 import type { AuthorizationContext } from '../../src/core/authorization.js';
 import { MemoryCacheStore, ReadCache } from '../../src/core/cache.js';
 import { resolveCoreConfig } from '../../src/core/config.js';
+import { columnValue } from '../../src/core/column-values.js';
 import { classifyDatabaseError, detectDriverError } from '../../src/core/database-errors.js';
 import { csvOf, exportColumns, exportFilename } from '../../src/core/export.js';
 import type { ModelRef } from '../../src/core/metadata.js';
@@ -156,6 +157,9 @@ describe('database errors', () => {
     ['postgres foreign key', pg('23503', { detail: 'Key (tag_id)=(9) is not present' }), 422, 'foreign_key', 'tag_id'],
     ['postgres not null', pg('23502', { column: 'name' }), 422, 'not_null', 'name'],
     ['postgres type', pg('22P02'), 422, 'invalid_type', undefined],
+    ['postgres NUL in a text', pg('22021'), 422, 'invalid_type', undefined],
+    ['mysql date', mysql(1525), 422, 'invalid_type', undefined],
+    ['mssql overflow', mssql(248), 422, 'out_of_range', undefined],
     ['postgres regexp', pg('2201B'), 422, 'invalid_type', undefined],
     ['postgres serialisation', pg('40001'), 409, 'conflict', undefined],
     ['postgres syntax', pg('42601'), 500, 'statement', undefined],
@@ -174,6 +178,36 @@ describe('database errors', () => {
     expect(info).toMatchObject({ status, type });
     expect(info.field).toBe(field);
     expect(JSON.stringify(info)).not.toMatch(/LAP-001|a@b|secret|10\.0\.0\.1/);
+  });
+
+  it.each([
+    ['integer', '1abc'],
+    ['integer', '1.5'],
+    ['integer', ''],
+    ['decimal', '0x10'],
+    ['decimal', 'NaN'],
+    ['boolean', 'abc'],
+    ['boolean', '2'],
+  ] as const)('refuses a %s column the value %j', (type, value) => {
+    for (const dialect of ['postgres', 'mysql', 'mariadb', 'mssql', 'sqlite'] as const) {
+      const failure = (() => {
+        try {
+          return columnValue(value, { name: 'stock', type }, dialect);
+        } catch (error) {
+          return error;
+        }
+      })();
+      const found = detectDriverError(failure);
+      expect(found && classifyDatabaseError(found)).toMatchObject({ status: 422, type: 'invalid_type', field: 'stock' });
+    }
+  });
+
+  it('accepts what PostgreSQL accepts', () => {
+    const read = (type: 'integer' | 'decimal' | 'boolean' | 'string', value: unknown) => columnValue(value, { name: 'x', type }, 'mysql');
+    expect([read('integer', ' 12 '), read('integer', -3), read('integer', true)]).toEqual([' 12 ', -3, 1]);
+    expect([read('decimal', '1e3'), read('decimal', '.5'), read('decimal', null)]).toEqual(['1e3', '.5', null]);
+    expect([read('boolean', 'true'), read('boolean', 0), read('boolean', 'f')]).toEqual([true, false, false]);
+    expect(read('string', '1abc')).toBe('1abc');
   });
 
   it('ignores errors that are not from a driver', () => {
