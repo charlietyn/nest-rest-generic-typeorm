@@ -27,6 +27,13 @@ import type { Row } from './values.js';
 export interface RelationEndpointOptions {
   /** Name of the relation in the model. Default: the key it is configured under. */
   relation?: string;
+  /**
+   * What the plain write routes of a many-to-many relation act on. `records` (default) creates and
+   * deletes related records; `links` only attaches and detaches existing ones.
+   */
+  writes?: 'records' | 'links';
+  /** Lets an update move the record to another parent. Off by default: it escapes the parent's checks. */
+  reparent?: boolean;
   /** Body keys that may hold the data. Bulk endpoints also accept the relation's and the entity's name. */
   dataKey?: string | readonly string[];
   /** Whether deleting also deletes the related record, not only the link. Default: yes, as in RGC. */
@@ -64,6 +71,11 @@ export class RelationService {
   /** Related model of a configured relation. */
   relatedModel(name: string): ModelDefinition {
     return this.definition(name).relation.target();
+  }
+
+  /** Whether the relation's plain write routes attach and detach. */
+  writesLinks(name: string): boolean {
+    return this.definition(name).options.writes === 'links';
   }
 
   async list(name: string, parentId: ParentId, params: ReadParams, request: RequestContext): Promise<Row> {
@@ -286,7 +298,7 @@ export class RelationService {
     return this.detach(name, parentId, ids, request);
   }
 
-  /** Changes the pivot of one link and returns the related record with it. */
+  /** Changes the pivot of one link and returns the related record with it: `{}` when there is no link, as Laravel. */
   async updatePivot(
     name: string,
     parentId: ParentId,
@@ -298,8 +310,7 @@ export class RelationService {
     const data = this.data(target, body, false);
     const entry = { id: this.relatedKey(target, relatedId), values: this.pivotValues(target, isRecord(data) ? data : {}) };
     const [record] = await this.savePivots(target, [entry]);
-    if (!record) throw relatedNotFound(target, relatedId);
-    return record;
+    return record ?? {};
   }
 
   /** One record per item, `null` where there is no link. */
@@ -466,10 +477,11 @@ export class RelationService {
     return Object.fromEntries(Object.entries(body).filter(([key]) => key !== '_relation' && key !== '_scenario'));
   }
 
-  /** Changes to a related record. It stays with its parent: the link columns are not writable here. */
+  /** Changes to a related record. It stays with its parent unless the endpoint lets clients move it. */
   private changes(target: Target, data: unknown, request: RequestContext): Row {
     const values = target.service.fillable(data, request);
-    const owned = Object.keys(ownership(target));
+    const { relation, options } = target;
+    const owned = Object.keys(options.reparent ? (relation.constraints ?? {}) : ownership(target));
     return Object.fromEntries(Object.entries(values).filter(([name]) => !owned.includes(name)));
   }
 

@@ -292,7 +292,8 @@ export class ResourceService {
   async save(record: LoadedRecord, values: Row, tx: TransactionHandle): Promise<LoadedRecord> {
     const { model } = this;
     if (Object.keys(values).length === 0) return record;
-    return new LoadedRecord(model, await this.runtime.adapter.writes.update(model, keyOfRow(model, record.values), values, tx));
+    const row = await this.runtime.adapter.writes.update(model, keyOfRow(model, record.values), values, tx);
+    return new LoadedRecord(model, row, null, record.pivot);
   }
 
   /** Soft or physical deletion, as the model declares. */

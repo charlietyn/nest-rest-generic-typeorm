@@ -7,6 +7,7 @@ import {
   Post,
   Put,
   Req,
+  Res,
   StreamableFile,
 } from '@nestjs/common';
 import { attachMode, RELATION_PARAMETER, RestEndpoint } from './abilities.js';
@@ -24,6 +25,11 @@ import type { ResourceService } from './resource-service.js';
 import { isRecord, text } from './values.js';
 
 export type RestOperation = 'list' | 'read' | 'create' | 'update' | 'delete';
+
+/** What a handler needs of Express' response or Fastify's reply. */
+interface HttpStatus {
+  status(code: number): unknown;
+}
 
 export interface RestControllerOptions {
   /** Relations served under `/:parent_id/:relation`. None by default. */
@@ -285,7 +291,9 @@ export abstract class RestController {
     @Req() request: HttpRequest,
     @Param('parent_id') parentId: string,
     @Param('relation') relation: string,
+    @Res({ passthrough: true }) response: HttpStatus,
   ): Promise<unknown> {
+    if (this.relations.writesLinks(relation)) response.status(200);
     return this.createRelation(request, relation, parentId, false);
   }
 
@@ -295,7 +303,9 @@ export abstract class RestController {
     @Req() request: HttpRequest,
     @Param('parent_id') parentId: string,
     @Param('relation') relation: string,
+    @Res({ passthrough: true }) response: HttpStatus,
   ): Promise<unknown> {
+    if (this.relations.writesLinks(relation)) response.status(200);
     return this.createRelation(request, relation, parentId, true);
   }
 
@@ -395,8 +405,7 @@ export abstract class RestController {
     @Param('parent_id') parentId: string,
     @Param('relation') relation: string,
   ): Promise<unknown> {
-    const payload = await this.validatedRelation(request, relation, parentId, REST_ENDPOINTS.bulkDetach.scenario);
-    return this.relations.detachMany(relation, parentId, payload, this.context(request));
+    return this.detachRelations(request, relation, parentId);
   }
 
   @Delete(':parent_id/:relation/detach/:related_id')
@@ -407,8 +416,7 @@ export abstract class RestController {
     @Param('relation') relation: string,
     @Param('related_id') relatedId: string,
   ): Promise<unknown> {
-    await this.validatedRelation(request, relation, parentId, REST_ENDPOINTS.detach.scenario, relatedId);
-    return this.relations.detach(relation, parentId, [relatedId], this.context(request));
+    return this.detachRelation(request, relation, parentId, relatedId);
   }
 
   @Delete(':parent_id/:relation/bulk')
@@ -469,6 +477,9 @@ export abstract class RestController {
     parentId: ParentId,
     bulk: boolean,
   ): Promise<unknown> {
+    if (this.relations.writesLinks(relation)) {
+      return this.attachRelation(request, relation, parentId, bulk ? 'bulk' : 'single');
+    }
     const { scenario } = bulk ? REST_ENDPOINTS.relationBulkCreate : REST_ENDPOINTS.relationCreate;
     const payload = await this.validatedRelation(request, relation, parentId, scenario);
     return this.relations.create(relation, parentId, payload, bulk, this.context(request));
@@ -499,12 +510,14 @@ export abstract class RestController {
     parentId: ParentId,
     relatedId: string,
   ): Promise<unknown> {
+    if (this.relations.writesLinks(relation)) return this.detachRelation(request, relation, parentId, relatedId);
     await this.validatedRelation(request, relation, parentId, REST_ENDPOINTS.relationDelete.scenario, relatedId);
     return this.relations.delete(relation, parentId, relatedId, this.context(request));
   }
 
   /** @internal */
   async deleteRelations(request: HttpRequest, relation: string, parentId: ParentId): Promise<unknown> {
+    if (this.relations.writesLinks(relation)) return this.detachRelations(request, relation, parentId);
     const payload = await this.validatedRelation(request, relation, parentId, REST_ENDPOINTS.relationBulkDelete.scenario);
     return this.relations.deleteMany(relation, parentId, payload, this.context(request));
   }
@@ -517,6 +530,21 @@ export abstract class RestController {
   ): Promise<unknown> {
     const payload = await this.validatedRelation(request, relation, parentId, ATTACH_SCENARIOS[mode]);
     return this.relations.attach(relation, parentId, payload, mode, this.context(request));
+  }
+
+  private async detachRelation(
+    request: HttpRequest,
+    relation: string,
+    parentId: ParentId,
+    relatedId: string,
+  ): Promise<unknown> {
+    await this.validatedRelation(request, relation, parentId, REST_ENDPOINTS.detach.scenario, relatedId);
+    return this.relations.detach(relation, parentId, [relatedId], this.context(request));
+  }
+
+  private async detachRelations(request: HttpRequest, relation: string, parentId: ParentId): Promise<unknown> {
+    const payload = await this.validatedRelation(request, relation, parentId, REST_ENDPOINTS.bulkDetach.scenario);
+    return this.relations.detachMany(relation, parentId, payload, this.context(request));
   }
 
   // ── Request handling ────────────────────────────────────────────────────────

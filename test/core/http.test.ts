@@ -169,7 +169,7 @@ describe('relation endpoints', () => {
   });
 
   it('updates and deletes only what belongs to the parent', async () => {
-    const update = await client.send('PUT', `${reviews}/1`, { body: { rating: 1, product_id: 2 } });
+    const update = await client.send('PUT', `${reviews}/1`, { body: { rating: 1 } });
     expect(update.body).toMatchObject({ success: true, model: { id: 1, rating: 1, product_id: 1 } });
     expect((await client.send('PUT', `${reviews}/3`, { body: { rating: 1 } })).status).toBe(404);
     const body = { reviews: [{ id: 1, rating: 2 }, { id: 3, rating: 2 }] };
@@ -180,6 +180,13 @@ describe('relation endpoints', () => {
     const removed = await client.send('DELETE', `${reviews}/bulk`, { body: { reviews: [2, 3] } });
     expect(removed.body).toMatchObject({ success: false, models: [{ id: 2 }], error: { not_found_ids: [3] } });
     expect((await client.send('GET', '/catalog/reviews/3')).status).toBe(200);
+  });
+
+  it('moves a record to another parent only where the endpoint allows it', async () => {
+    const moved = await client.send('PUT', `${reviews}/1`, { body: { product_id: 8, user_id: 1 } });
+    expect(moved.body.model.product_id).toBe(8);
+    const kept = await client.send('PUT', '/catalog/categories/3/products/1', { body: { category_id: 5, name: 'x' } });
+    expect(kept.body.model).toMatchObject({ category_id: 3, name: 'x' });
   });
 
   it('exports a relation; the client cannot choose a template', async () => {
@@ -240,13 +247,22 @@ describe('pivot endpoints', () => {
   it('updates the pivot and detaches', async () => {
     const update = await client.send('PUT', `${tags}/1/pivot`, { body: { position: 8, tag_id: 5 } });
     expect(update.body).toMatchObject({ id: 1, product_tags: { tag_id: 1, position: 8 } });
-    expect((await client.send('PUT', `${tags}/2/pivot`, { body: { position: 8 } })).status).toBe(404);
+    expect(await client.send('PUT', `${tags}/2/pivot`, { body: { position: 8 } })).toMatchObject({ status: 200, body: {} });
     const many = await client.send('PUT', `${tags}/pivot/bulk`, { body: [{ tag_id: 3, position: 4 }, { tag_id: 2, position: 1 }] });
     expect(many.body).toMatchObject([{ id: 3 }, null]);
     expect((await client.send('DELETE', `${tags}/detach/1`)).body).toEqual({ detached: 1 });
     expect((await client.send('DELETE', `${tags}/detach/bulk`, { body: [3, 4] })).body).toEqual({ detached: 1 });
     expect(links()).toEqual([]);
     expect((await client.send('GET', '/catalog/tags/1')).status).toBe(200);
+  });
+
+  it('assigns through the plain routes when the relation only writes links', async () => {
+    const assigned = '/rgc/products/1/tags';
+    expect(await client.send('POST', assigned, { body: { tag_id: 2 } })).toMatchObject({ status: 200, body: { attached: [2] } });
+    expect((await client.send('POST', `${assigned}/bulk`, { body: { tags: [4, 5] } })).body).toEqual({ attached: [4, 5] });
+    expect((await client.send('DELETE', `${assigned}/2`)).body).toEqual({ detached: 1 });
+    expect((await client.send('DELETE', `${assigned}/bulk`, { body: { tags: [4, 9] } })).body).toEqual({ detached: 1 });
+    expect((await client.send('GET', '/catalog/tags')).body.data).toHaveLength(5);
   });
 
   it('rolls everything back when one link fails', async () => {

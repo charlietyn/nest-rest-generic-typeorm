@@ -55,7 +55,7 @@ interface ResourceDeclaration extends RestControllerOptions {
 
 const PRODUCT_RELATIONS = {
   product_prices: { relation: 'productPrices' },
-  reviews: {},
+  reviews: { reparent: true },
   tags: { pivotColumns: ['position', 'is_primary'] },
 } as const;
 
@@ -109,7 +109,11 @@ function controllers(runtime: CoreRuntime) {
     private readonly strict = new ResourceService(runtime, Products, { fieldWriteMode: 'strict' });
 
     constructor() {
-      super(new ResourceService(runtime, Products), { relations: PRODUCT_RELATIONS });
+      // The library's own routes: assignments, not records.
+      const tags = { ...PRODUCT_RELATIONS.tags, writes: 'links' } as const;
+      super(new ResourceService(runtime, Products), {
+        relations: { ...PRODUCT_RELATIONS, tags, reviews: { writes: 'links' } },
+      });
     }
 
     @Put(':id/role-silent')
