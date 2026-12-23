@@ -122,9 +122,9 @@ export class MemoryDatabase {
       case 'notRegexp':
         return !regexp(pattern).test(content);
       case 'date':
-        return content.slice(0, 10) === pattern;
+        return content.slice(0, 10) === operand(pattern, 'date');
       case 'notDate':
-        return content.slice(0, 10) !== pattern;
+        return content.slice(0, 10) !== operand(pattern, 'date');
       default:
         break;
     }
@@ -269,6 +269,11 @@ function list(value: ConditionNode['value']): Scalar[] {
   return Array.isArray(value) ? [...(value as readonly Scalar[])] : [value as Scalar];
 }
 
+function existsInCalendar(content: string): boolean {
+  const [, day] = /^(\d{4}-\d\d-\d\d)/.exec(content) ?? [];
+  return day === undefined || new Date(`${day}T00:00:00Z`).toISOString().startsWith(day);
+}
+
 /** Parses a bound value as the column's type. */
 function operand(value: Scalar, type: ColumnType): unknown {
   if (type === 'integer') {
@@ -289,7 +294,7 @@ function operand(value: Scalar, type: ColumnType): unknown {
   }
   if (type === 'date' || type === 'datetime') {
     const content = value instanceof Date ? value.toISOString() : text(value);
-    if (Number.isNaN(Date.parse(content))) {
+    if (Number.isNaN(Date.parse(content)) || !existsInCalendar(content)) {
       throw new FakePostgresError('22007', `invalid input syntax for type ${type}: "${content}"`);
     }
     const normal = content.replace('T', ' ');

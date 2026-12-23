@@ -5,6 +5,7 @@ import { authorizeFields } from './authorization.js';
 import type { FieldWriteMode } from './authorization.js';
 import type { CacheOptions } from './cache.js';
 import { isHidden } from './column-guard.js';
+import { InvalidColumnValueError } from './column-values.js';
 import { badRequest, modelNotFound } from './errors.js';
 import { exportColumns } from './export.js';
 import type { ExportTable } from './export.js';
@@ -254,9 +255,17 @@ export class ResourceService {
     const denied =
       request.internal || mode === 'off' ? [] : runtime.fieldAuthorizer.deniedFields(model, request.user);
     const allowed = authorizeFields(payload, denied, mode);
-    return Object.fromEntries(
-      Object.entries(allowed).filter(([name, value]) => value !== undefined && model.fillable.includes(name)),
-    );
+    const values = Object.entries(allowed).filter(([name, value]) => value !== undefined && model.fillable.includes(name));
+    for (const [name, value] of values) this.assertSingle(name, value);
+    return Object.fromEntries(values);
+  }
+
+  /** A list or an object belongs in a JSON column: anywhere else an ORM would store it as odd text. */
+  private assertSingle(name: string, value: unknown): void {
+    const { runtime, model } = this;
+    const type = findColumn(model, name)?.type ?? 'unknown';
+    if (type === 'json' || type === 'binary' || type === 'unknown' || !(isList(value) || isRecord(value))) return;
+    throw new InvalidColumnValueError({ name, type }, runtime.adapter.connections.describe(model.connection).dialect);
   }
 
   /**

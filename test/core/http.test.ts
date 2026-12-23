@@ -1,6 +1,10 @@
 import ExcelJS from 'exceljs';
 import { listAbilities, requiredAbilities } from '../../src/core/abilities.js';
+import { SYSTEM_CONTEXT } from '../../src/core/request-context.js';
+import type { RequestContext } from '../../src/core/request-context.js';
+import { ResourceService } from '../../src/core/resource-service.js';
 import { RestController } from '../../src/core/rest-controller.js';
+import { Products } from './support/catalog.js';
 import { startClient } from './support/client.js';
 import type { Client, Json } from './support/client.js';
 
@@ -329,6 +333,123 @@ describe('protections', () => {
   it('needs credentials and answers 405 for other verbs', async () => {
     expect((await client.send('GET', '/catalog/tags', { user: null })).status).toBe(401);
     expect((await client.send('DELETE', '/catalog/tags')).status).toBe(405);
+  });
+});
+
+describe('bulk create chosen by its list (D20)', () => {
+  const rows = () => client.adapter.database.table('main', 'products').rows.length;
+  const bulk = (products: object[], options = {}) => client.send('POST', '/catalog/products', { body: { products }, ...options });
+
+  it('needs no _scenario and ignores the one of the client', async () => {
+    expect((await bulk([PRODUCT, { ...PRODUCT, sku: 'NEW-2' }])).body).toMatchObject({ success: true, 0: { model: { sku: 'NEW-1' } } });
+    await bulk([{ name: 'x' }], { query: { _scenario: 'create' } });
+    expect(client.validator.seen.map(({ scenario }) => scenario)).toEqual(['bulk_create', 'bulk_create']);
+  });
+
+  it('validates every item and stores none when one fails', async () => {
+    const before = rows();
+    const answer = await bulk([PRODUCT, { name: 'x'.repeat(101), sku: 'NEW-2' }]);
+    expect(answer.status).toBe(406);
+    expect(Object.keys(answer.body.errors)).toEqual(['products.1.name', 'products.1.price']);
+    // A model that only has rules for one record.
+    const users = [{ name: 'A', email: 'a@example.test', password: 'x' }, { name: 'B' }];
+    expect((await client.send('POST', '/rgc/users', { body: { users } })).status).toBe(406);
+    expect(rows()).toBe(before);
+    expect(client.adapter.calls.filter((call) => call.startsWith('insert'))).toEqual([]);
+  });
+
+  it('asks for the ability of a create, whatever the body', () => {
+    const store = Object.getOwnPropertyDescriptor(RestController.prototype, 'store')?.value as object;
+    for (const body of [PRODUCT, { products: [PRODUCT] }, [PRODUCT]]) {
+      expect(requiredAbilities(store, { params: {}, query: {}, body } as never)).toEqual(['store']);
+    }
+  });
+
+  it('applies the field rules of the caller to every item', async () => {
+    const context = { ...SYSTEM_CONTEXT, internal: undefined, user: { role: 'Editor' }, userId: 2 } as unknown as RequestContext;
+    const products = [
+      { ...PRODUCT, stock: 3 },
+      { ...PRODUCT, sku: 'NEW-2', internal_code: 'X' },
+    ];
+    const strict = new ResourceService(client.runtime, Products, { fieldWriteMode: 'strict' });
+    await expect(strict.create({ products }, context)).rejects.toThrow('You are not allowed to modify: price');
+    await expect(strict.create({ products: products.map(({ price: _price, ...item }) => item) }, context)).rejects.toThrow(
+      'You are not allowed to modify: internal_code',
+    );
+    const before = rows();
+    const silent = new ResourceService(client.runtime, Products, { fieldWriteMode: 'silent' });
+    // `price` is dropped from both, and the column is required: the database refuses the batch.
+    await expect(silent.create({ products }, context)).rejects.toThrow('price');
+    expect(rows()).toBe(before);
+  });
+
+  it('keeps the size limit of the body', async () => {
+    expect((await bulk([PRODUCT, { ...PRODUCT, description: 'x'.repeat(200_000) }])).status).toBe(413);
+  });
+});
+
+describe('agreed answers', () => {
+  const tags = '/catalog/products/1/tags';
+
+  it('ignores undeclared pivot columns and empty pivot updates (D17)', async () => {
+    const stored = () => JSON.stringify(client.adapter.database.table('main', 'product_tags').rows);
+    const before = stored();
+    for (const body of [{ nope: 1 }, {}]) {
+      const answer = await client.send('PUT', `${tags}/1/pivot`, { body });
+      expect(answer).toMatchObject({ status: 200, body: { id: 1, product_tags: { position: 1 } } });
+    }
+    expect(stored()).toBe(before);
+    expect((await client.send('POST', `${tags}/attach`, { body: { tag_id: 2, nope: 1 } })).status).toBe(200);
+    expect(stored()).not.toContain('nope');
+    expect((await client.send('GET', '/catalog/products/1/product_prices/1')).status).toBe(400);
+  });
+
+  it.each(['rating|wat|3', 'nope|=|1', '{"broken'])('answers 400 to the relation filter %s (D18)', async (oper) => {
+    expect((await client.send('GET', '/catalog/products/1/reviews', { query: { oper: [oper] } })).status).toBe(400);
+  });
+
+  it('drops the cache whichever service wrote (D19)', async () => {
+    const list = () => client.send('GET', '/rgc/cached/tags');
+    expect((await list()).body.data).toHaveLength(5);
+    await client.send('POST', '/catalog/tags', { body: { name: 'fresh' } });
+    expect((await list()).body.data).toHaveLength(6);
+    await client.send('PUT', '/catalog/tags/6', { body: { id: 6, name: 'renamed' } });
+    expect((await list()).body.data[5].name).toBe('renamed');
+  });
+
+  it('reads right where Laravel does not (D21)', async () => {
+    const related = await client.send('GET', '/catalog/products', { query: { select: ['name'], relations: ['category'], attr: { id: 1 } } });
+    expect(related.body.data[0]).toMatchObject({ name: 'Laptop Pro', category: { name: 'Laptops' } });
+    for (const pageSize of [0, -5]) {
+      const page = await client.send('GET', '/catalog/products', { query: { pagination: { page: 1, pageSize } } });
+      expect(page.body.per_page).toBeGreaterThan(1);
+      expect(page.body.data.length).toBeGreaterThan(1);
+    }
+    const rows = client.adapter.database.table('main', 'categories').rows;
+    for (const row of rows) if (row['id'] === 1) row['parent_id'] = 3;
+    const tree = await client.send('GET', '/catalog/categories', { query: { hierarchy: true } });
+    expect(tree.status).toBe(200);
+    for (const { id } of rows as { id: number }[]) expect(JSON.stringify(tree.body)).toContain(`"id":${id},`);
+  });
+
+  it('exports 0, false and [] (D21)', async () => {
+    const products = client.adapter.database.table('main', 'products').rows;
+    Object.assign(products[0] ?? {}, { stock: 0, is_active: false, metadata: [] });
+    const query = { select: ['stock', 'is_active', 'metadata'], attr: { id: 1 } };
+    const file = await client.send('GET', '/catalog/products/export-excel', { query });
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load(file.bytes as never);
+    expect((workbook.worksheets[0]?.getRow(2).values as unknown[]).slice(1)).toEqual([0, false, '[]']);
+  });
+
+  it('refuses a list in a text column and a filter that is no date', async () => {
+    const list = await client.send('POST', '/catalog/products', { body: { ...PRODUCT, name: ['a'] } });
+    expect(list).toMatchObject({ status: 422, body: { error: { constraint: 'invalid_type', field: 'name' } } });
+    expect((await client.send('POST', '/catalog/products', { body: { ...PRODUCT, metadata: ['a'] } })).status).toBe(200);
+    for (const value of ['nonsense', '2024-02-30']) {
+      const dates = await client.send('GET', '/catalog/products', { query: { oper: [`available_at|date|${value}`] } });
+      expect(dates).toMatchObject({ status: 422, body: { error: { code: '22007' } } });
+    }
   });
 });
 

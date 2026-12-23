@@ -424,6 +424,16 @@ export const catalogRules = new Map<ModelRef, ModelRules>([
       }),
     },
   ],
+  [
+    ProductPrices,
+    {
+      create: ({ laravel }) => ({
+        product_id: [laravel.required, laravel.exists(Products)],
+        currency: [laravel.required, laravel.max(3)],
+        amount: [laravel.required],
+      }),
+    },
+  ],
   [Tags, simple(Tags, 'tags', { name: [40, 'unique'], color: [20, null] })],
   [
     Users,

@@ -93,7 +93,7 @@ function clean(value: unknown): unknown {
   return isRecord(value) ? Object.fromEntries(Object.entries(value).map(([key, item]) => [key, clean(item)])) : value;
 }
 
-/** An application's validator: rules by model and scenario. Unknown scenarios have no rules. */
+/** An application's validator: rules by model and scenario. Unknown scenarios have no rules, except lists. */
 export class CatalogValidator implements RequestValidator {
   readonly seen: ValidationInput[] = [];
   private readonly laravel: LaravelRules;
@@ -111,6 +111,9 @@ export class CatalogValidator implements RequestValidator {
     this.seen.push(input);
     const payload = clean(input.payload);
     const { parent, relation } = input;
+    if (input.scenario === 'bulk_create' && !relation && !this.rules.get(input.model.ref)?.['bulk_create']) {
+      return this.eachItem(input, payload);
+    }
     const rules =
       parent && relation !== undefined
         ? this.rules.get(parent.model.ref)?.[`${relation}.${input.scenario}`]
@@ -118,6 +121,13 @@ export class CatalogValidator implements RequestValidator {
     if (!rules) return payload;
     const data = isRecord(payload) ? payload : {};
     await validateRules(data, rules({ id: input.id, parentId: parent?.id ?? input.request.userId, data, laravel: this.laravel, database: this.database }));
+    return payload;
+  }
+
+  /** A list without rules of its own: every item meets those of a single create. */
+  private async eachItem(input: ValidationInput, payload: unknown): Promise<unknown> {
+    const lists = isRecord(payload) ? Object.values(payload).filter(Array.isArray) : [payload];
+    for (const item of lists.flat() as unknown[]) await this.validate({ ...input, scenario: 'create', payload: item });
     return payload;
   }
 }

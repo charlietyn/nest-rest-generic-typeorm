@@ -1,8 +1,8 @@
 {
-  "version": "0010e3c27bcbf98c786bf1aa102859f199c6441156f347934c5ef531b55e3fb4",
+  "version": "a69f662220dbbd75623224a81f870b414d1a847e8b47554625d32bacc479c8be",
   "files": {
     ".gitattributes": "7550f2914a773cac6b1307f1646816265f8db4d5fbd5ecb39c81aae0743149d6",
-    "README.md": "3db2180e3ecba2621c01960061559661a6006bd2d64698d8d45a5d151e4eee86",
+    "README.md": "ae167e321b1cda8873bbf6ee1f37d65cb4ca3dc75f84598f1624ff639bb767f8",
     "abilities.ts": "b0a9d1c6241f13e7ac828a861582a8fdc85f1785074ab98c4149ea5c7b5377da",
     "aggregate-policy.ts": "f520016309b7cf39b512d95a661b2585f9abfbf87bd78b1bfc30fdbc341c3558",
     "aggregate-spec.ts": "a756f01a8a32b62a9b1ce10fdab97dcada2bf0e40f804fb2be1da198fb871f43",
@@ -10,7 +10,7 @@
     "authorization.ts": "fd4b6b78aa2726df1fca9b82aceeadb397a279e9fa674f15d8f732e246a5c1c5",
     "cache.ts": "68871352b5b4168a687891ebdcdef4ba21f6807eda973382cd27d74885bf5bfe",
     "column-guard.ts": "871967da22fe1f0c9ed84913730e29d6e567d241cbabcd037803a01ce548ee30",
-    "column-values.ts": "88b68d6e637b8dc65fc22588434963d3c112badb014076d8006439695db84a3b",
+    "column-values.ts": "e6fd581ecdf176fa81ea6af69b8d62f45528d95552b2c47d4822068a320c24d0",
     "config.ts": "4cd15add80b20ba8099f6633e4ed25439b805fb2156e55e58860c47b57a6c529",
     "cross-connection.ts": "ede7a10658b8de4473384627af9fadb7aeb4127a3ea1bbd851a2e38df8675ca7",
     "database-errors.ts": "c3baf5aeb647a1c6faf891a091a35a85861e7546df931ed99b44aa6b631493f2",
@@ -40,12 +40,12 @@
     "request-input.ts": "f64022979f91c24f951c1818aa2c7376b87c3b3d0e10c4e923fb9d7596a6a200",
     "request-validator.ts": "e8783f94fd13a20d3292f8c55f6c31398e7ab1e1992b11a90116c6587612fedf",
     "resource-reader.ts": "611e0057d479244e7ac194dc0e6b1cae3de22850e79c6e7de10d9aa3edc3f0e3",
-    "resource-service.ts": "f18802503acfda9f01c5735c4311e6373d994dca181ffe05079f182785bccd0c",
+    "resource-service.ts": "a127bbea9021d63f29cd89ddd7f5a1ef6c137d4a8969796d5d9a6efd8731f5f1",
     "rest-controller.ts": "3f51a522704c9613058797d1869206960e8ac018dc27453c9fb160d67b392265",
     "runtime.ts": "d62c1964f78916c484425c5cf8bbe617eff0e23ceee22092334939400fd096bb",
     "serializer.ts": "06f24a1274e2db796f5686ffba116c11c9e452a133bd64c12af5eacf61585c24",
     "transactions.ts": "fbef839d5c4031f8a82ff88a1c4a399f56d599717ca2a79ad0882a6f2bd1f80d",
-    "validation-rules.ts": "18389dbafd212ebca5bae8e3b5862ddad941d4549c1d8a9f47345d6c0d23924f",
+    "validation-rules.ts": "d0f0dec197cb5bfeca9f5d4a9c7b039459c785c9f589e3cff27bc4c3e42e577a",
     "values.ts": "ddad52abeb69e4ce7103cccf7ab0adc03c3f9d366ffe67d780533c799e0f600f"
   }
 }

@@ -296,8 +296,10 @@ function conditionsNode(conditions: RuleConditions = {}): FilterNode | null {
 }
 
 function describeConditions(conditions: RuleConditions = {}): string {
+  // A boolean reads as PHP prints it.
+  const shown = (value: unknown): string => (typeof value === 'boolean' ? (value ? '1' : '') : text(value));
   const parts = Object.entries(conditions).map(([column, value]) =>
-    Array.isArray(value) ? `${column}=[${value.map(text).join(', ')}]` : `${column}=${text(value)}`,
+    Array.isArray(value) ? `${column}=[${value.map(shown).join(', ')}]` : `${column}=${shown(value)}`,
   );
   return parts.length ? ` (conditions: ${parts.join(', ')})` : '';
 }

@@ -49,7 +49,7 @@ export function contractName(column: ColumnMetadata): string {
 export function describeColumn(column: ColumnMetadata, driver: Driver): TableColumn {
   // The driver stores `simple-json` as text: only the declared type tells.
   const simple = column.type === 'simple-json' || column.type === 'simple-array';
-  const declared = simple ? 'json' : driver.normalizeType(column).toLowerCase();
+  const declared = simple || column.isArray ? 'json' : driver.normalizeType(column).toLowerCase();
   const base = { name: contractName(column), databaseName: column.databaseName, metadata: column };
   return {
     ...base,

@@ -214,7 +214,7 @@ export class SqlCompiler {
         return `${column} IS NOT NULL`;
       case 'date':
       case 'notDate':
-        return `${dialect.datePart(column)} ${node.operator === 'date' ? '=' : '<>'} ${this.bind(values[0])}`;
+        return `${dialect.datePart(column)} ${node.operator === 'date' ? '=' : '<>'} ${this.bind(operand(values[0], { ...definition, type: 'date' }, dialect.name))}`;
       case 'like':
       case 'notLike':
         return dialect.matches(content, pattern, { negate: node.operator === 'notLike', ignore: 'nothing' }, this.bind);

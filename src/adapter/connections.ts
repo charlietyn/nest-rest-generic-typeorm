@@ -12,6 +12,10 @@ const DIALECTS: Readonly<Record<string, readonly [Dialect, number]>> = {
   'better-sqlite3': ['sqlite', 32_766],
 };
 
+export function isSupported(dataSource: DataSource): boolean {
+  return DIALECTS[dataSource.options.type] !== undefined;
+}
+
 /** Name a data source is registered under: the one given to `TypeOrmModule.forRoot({ name })`. */
 export function connectionName(dataSource: DataSource): string {
   return dataSource.name || 'default';
@@ -35,7 +39,7 @@ export class TypeOrmConnections implements ConnectionRegistry {
       throw new CoreConfigurationError(`Two data sources are named '${name}'. Give each one its own name.`);
     }
     const { type } = dataSource.options;
-    if (!DIALECTS[type]) throw new CoreConfigurationError(`Connection '${name}': the '${type}' driver is not supported.`);
+    if (!isSupported(dataSource)) throw new CoreConfigurationError(`Connection '${name}': the '${type}' driver is not supported.`);
     this.sources.set(name, dataSource);
   }
 

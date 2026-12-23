@@ -23,9 +23,9 @@ export function parameter(value: unknown, dialect: Dialect): unknown {
 
 /** An operand compared with a column. */
 export function operand(value: unknown, column: TableColumn, dialect: Dialect): unknown {
-  if (column.type === 'datetime') return dateTime(value, column, dialect);
   // PostgreSQL refuses a value of another type; the others would convert it.
-  return parameter(dialect === 'postgres' ? value : columnValue(value, column, dialect), dialect);
+  const checked = dialect === 'postgres' ? value : columnValue(value, column, dialect);
+  return column.type === 'datetime' ? dateTime(checked, column, dialect) : parameter(checked, dialect);
 }
 
 /** Wall-clock text without `T` or offset, as Laravel stores it. What is not a date goes to the engine, which refuses it. */
@@ -42,6 +42,7 @@ export type StoredValue = { readonly native: unknown } | { readonly bound: unkno
 
 export function stored(value: unknown, column: TableColumn, dialect: Dialect): StoredValue {
   if (value === null || value === undefined) return { native: null };
+  if (dialect === 'sqlite' && (column.type === 'date' || column.type === 'datetime')) columnValue(value, column, dialect);
   if (column.metadata?.transformer) return { native: value };
   switch (column.type) {
     case 'boolean':

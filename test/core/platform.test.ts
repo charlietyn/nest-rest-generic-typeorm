@@ -188,6 +188,9 @@ describe('database errors', () => {
     ['decimal', 'NaN'],
     ['boolean', 'abc'],
     ['boolean', '2'],
+    ['date', 'nonsense'],
+    ['date', '2024-02-30'],
+    ['datetime', '2024-13-01 00:00:00'],
   ] as const)('refuses a %s column the value %j', (type, value) => {
     for (const dialect of ['postgres', 'mysql', 'mariadb', 'mssql', 'sqlite'] as const) {
       const failure = (() => {
