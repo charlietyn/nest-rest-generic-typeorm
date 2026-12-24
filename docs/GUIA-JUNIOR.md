@@ -112,7 +112,7 @@ mismas opciones en `@RestModel`, que tiene preferencia). Son el equivalente de l
 | `HIERARCHY_FIELD_ID` | Columna FK auto-referenciada que habilita `?hierarchy=...` | Cualquier petición con `hierarchy` se rechaza |
 | `CACHE_INVALIDATES` | Otras entidades cuya versión de caché sube al escribir en esta | La caché de las entidades relacionadas queda obsoleta |
 | `FIELD_KEY_UPDATE` | Clave de negocio alternativa a la PK para `update` | Se usa la PK |
-| `FIELDS_BY_ROLE` | Mapa rol → campos escribibles. Solo actúa si `fieldWriteMode` es `silent` o `strict` | Todos los campos son escribibles por cualquiera |
+| `FIELDS_BY_ROLE` | Mapa rol → campos escribibles. Los demás campos restringidos se descartan; `fieldWriteMode` lo cambia a `strict` (403) u `off` | Todos los campos son escribibles por cualquiera |
 | `HIDDEN` | Columnas que nunca se devuelven ni se aceptan en filtros | Se devuelve todo salvo lo marcado `select: false` |
 
 `RELATIONS` **no es una comodidad, es una frontera de seguridad**. Sin ella, un cliente

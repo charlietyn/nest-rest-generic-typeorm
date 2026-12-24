@@ -161,7 +161,8 @@ La aplicación configura e inyecta ese backend.
 
 Las entidades pueden declarar `MODEL`, `RELATIONS`, `HIDDEN`, `AGGREGATES`, `HIERARCHY_FIELD_ID`,
 `CACHE_INVALIDATES`, `FIELD_KEY_UPDATE` y `FIELDS_BY_ROLE`, o las mismas opciones con `@RestModel`,
-que tiene preferencia. `FIELDS_BY_ROLE` solo actúa si `fieldWriteMode` es `silent` o `strict`.
+que tiene preferencia. Los campos de `FIELDS_BY_ROLE` que el usuario no puede escribir se descartan;
+`fieldWriteMode: 'strict'` responde 403 y solo un `'off'` explícito desactiva la protección.
 
 `forRoot()` y `forRootAsync()` aceptan también `validator`, `authorization`, `relationAuthorizer`,
 `fieldAuthorizer`, `requestContext`, `fieldWriteMode`, `exporter`, `instrumentation` y `userModel`.
@@ -249,7 +250,6 @@ CRUD sigue disponible. Sin `validator` no se validan reglas, solo tipos de colum
 | DELETE `/delete/by-id` | DELETE `/delete-by-id` |
 | GET `/export/data` | GET `/export-excel`, `/export-pdf` |
 | `actionValidate()` | `validator` del módulo |
-| `FIELDS_BY_ROLE` siempre activo | Activa `fieldWriteMode: 'silent'` o `'strict'` |
 
 Un controlador que conserve `oneToManyConfig` no compila, para que sus rutas no desaparezcan en
 silencio. Quien sobrescribía `list_all` para acotar resultados debe sobrescribir `list`.

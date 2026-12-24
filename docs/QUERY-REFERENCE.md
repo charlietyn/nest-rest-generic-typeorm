@@ -223,8 +223,8 @@ export class ProductController extends RestController<Product> {
 ```
 
 **Field-level write restriction** — declare which roles may write which fields on
-the entity, and set `fieldWriteMode` in `GenericRestModule.forRoot`: `silent` drops the fields the
-current user can't write, `strict` answers 403. It is `off` by default. It covers single and bulk bodies:
+the entity. Fields the current user can't write are dropped from single and bulk bodies, before
+validation. `fieldWriteMode` in `GenericRestModule.forRoot` changes that: `strict` answers 403, `off` disables it.
 
 ```typescript
 @Entity('products')

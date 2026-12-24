@@ -20,7 +20,7 @@ export abstract class BaseEntity {
   /** Column that identifies the record in updates instead of the primary key. */
   static readonly FIELD_KEY_UPDATE: string | null = null;
 
-  /** `{ role: [field, ...] }`: fields only that role may write. Acts when `fieldWriteMode` is set. */
+  /** `{ role: [field, ...] }`: fields only that role may write. See `fieldWriteMode` for what happens to the rest. */
   static readonly FIELDS_BY_ROLE: Readonly<Record<string, readonly string[]>> = {};
 
   /** Columns never returned nor accepted in filters. `select: false` hides a column too. */

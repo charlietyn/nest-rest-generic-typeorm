@@ -10,7 +10,7 @@ de publicar. No incluyas `.env`, `.npmrc`, claves ni credenciales en cambios o t
 
 Mantén autenticación y autorización en la aplicación consumidora. `RolesGuard` lee
 `request.user` y no autentica credenciales. `FIELDS_BY_ROLE` restringe determinados
-campos de escritura (con `fieldWriteMode`), no filtra campos de lectura ni impone aislamiento entre tenants.
+campos de escritura (salvo `fieldWriteMode: 'off'`), no filtra campos de lectura ni impone aislamiento entre tenants.
 Los endpoints de relaciones requieren sus propias reglas de autorización.
 
 No hay reglas de validación automáticas: pasa un `validator` a `GenericRestModule`. Un cuerpo con una

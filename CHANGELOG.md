@@ -1,9 +1,9 @@
 # Changelog
 
-Este archivo registra cambios reales. La versión de `package.json` es `1.0.0`;
+Este archivo registra cambios reales. La versión de `package.json` es `2.0.0-rc.1`;
 no se ha publicado ninguna versión durante la preparación del paquete.
 
-## Unreleased
+## 2.0.0-rc.1 (sin publicar)
 
 ### Cambios incompatibles
 
@@ -15,7 +15,7 @@ README.md, sección «Migración desde la versión anterior».
 - Cambian rutas (`/one`, `/bulk-update`, `/delete-by-id`, `/export-excel`, `/export-pdf`), estados y errores.
 - `BaseService`: `list`, `getOne`, `show(id, params)`, `update(id, datos)`; se retiran `list_all` y sus alias.
 - `oneToManyConfig` y `manyToManyConfig` pasan a la opción `relations` del controlador.
-- `FIELDS_BY_ROLE` solo actúa con `fieldWriteMode`.
+- `FIELDS_BY_ROLE` se aplica también en listas y rutas de relaciones, antes de validar; `fieldWriteMode` elige `strict` u `off`.
 - Las claves e identificadores de tipo incorrecto se rechazan en lugar de convertirse.
 
 ### Añadido
