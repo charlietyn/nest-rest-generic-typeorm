@@ -143,13 +143,18 @@ interface RoutedRequest {
 
 const VERBS = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'];
 
-/** Verbs Express has for a path. Empty with other servers, which then answer 404. */
+/**
+ * Verbs Express has for a path. Empty with other servers, which then answer 404. A layer that takes the
+ * request's own verb let it pass, as middleware mounted on `*` does: it says nothing about the path.
+ */
 function supportedVerbs(request: RoutedRequest, path: string): string[] {
   const found = new Set<string>();
+  const own = (request.method ?? '').toLowerCase();
   try {
     for (const layer of request.app?.router?.stack ?? []) {
-      if (!layer.route?.methods || !layer.match?.(path)) continue;
-      for (const [verb, enabled] of Object.entries(layer.route.methods)) if (enabled) found.add(verb.toUpperCase());
+      const methods = layer.route?.methods;
+      if (!methods || methods[own] || (own === 'head' && methods['get']) || !layer.match?.(path)) continue;
+      for (const [verb, enabled] of Object.entries(methods)) if (enabled) found.add(verb.toUpperCase());
     }
   } catch {
     return []; // An undecodable path matches nothing.

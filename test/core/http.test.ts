@@ -6,6 +6,7 @@ import { createCoreRuntime } from '../../src/core/runtime.js';
 import { RelationService } from '../../src/core/relation-service.js';
 import { ResourceService } from '../../src/core/resource-service.js';
 import { RestController } from '../../src/core/rest-controller.js';
+import { createCatalogApp } from './support/app.js';
 import { Categories, Products, Tags } from './support/catalog.js';
 import { startClient } from './support/client.js';
 import type { Client, Json } from './support/client.js';
@@ -335,6 +336,35 @@ describe('protections', () => {
   it('needs credentials and answers 405 for other verbs', async () => {
     expect((await client.send('GET', '/catalog/tags', { user: null })).status).toBe(401);
     expect((await client.send('DELETE', '/catalog/tags')).status).toBe(405);
+  });
+
+  it('answers 404 behind a catch-all that only passes requests on, and 405 for the routes that exist', async () => {
+    const { app } = await createCatalogApp();
+    // How Nest mounts a middleware given with a method, such as the request context of @mikro-orm/nestjs.
+    const express = app.getHttpAdapter().getInstance() as {
+      all(path: string, handler: (request: unknown, response: unknown, next: () => void) => void): void;
+    };
+    express.all('/{*all}', (_request, _response, next) => next());
+    await app.listen(0, '127.0.0.1');
+    try {
+      const send = async (method: string, path: string) => {
+        const answer = await fetch(`${await app.getUrl()}/admin/${path}`, { method });
+        return { status: answer.status, message: method === 'HEAD' ? '' : ((await answer.json()) as Json).error.message };
+      };
+      for (const method of ['GET', 'POST', 'DELETE']) {
+        expect(await send(method, 'does-not-exist')).toEqual({
+          status: 404,
+          message: 'The route admin/does-not-exist could not be found.',
+        });
+      }
+      expect((await send('HEAD', 'does-not-exist')).status).toBe(404);
+      expect(await send('DELETE', 'catalog/tags')).toEqual({
+        status: 405,
+        message: 'The DELETE method is not supported for route admin/catalog/tags. Supported methods: GET, HEAD, POST.',
+      });
+    } finally {
+      await app.close();
+    }
   });
 });
 
