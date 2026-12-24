@@ -24,7 +24,7 @@ export function parsePagination(
   const sizeKey =
     'pageSize' in options ? 'pageSize' : Object.keys(options).find((key) => key.toLowerCase() === 'pagesize');
   const requested = sizeKey === undefined ? undefined : options[sizeKey];
-  const size = pageSize(requested, perPage);
+  const size = pageSize(requested, perPage, config.maxPageSize);
   if (options['infinity'] === true) return { mode: 'cursor', cursor: options['cursor'], size };
   // Laravel reads an unusable page number as the first page.
   const page = Number(options['page'] ?? 1);
@@ -42,13 +42,20 @@ export function parseOptionalPagination(
 }
 
 /** Zero and negative sizes fall back to the model's, as in Laravel; text is a 400 (there, a 500). */
-function pageSize(value: unknown, fallback: number): number {
+function pageSize(value: unknown, perPage: number, max: number | null): number {
+  const fallback = Math.min(perPage, max ?? perPage);
   if (value === null || value === undefined) return fallback;
   const parsed = typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
   if (typeof parsed !== 'number' || !Number.isSafeInteger(parsed)) {
     throw badRequest('pagination.pageSize: must be a positive integer.');
   }
+  if (max !== null && parsed > max) throw badRequest(`pagination.pageSize: must not exceed ${max}.`);
   return parsed > 0 ? parsed : fallback;
+}
+
+/** An answer without pages holds every row or none: a cut list would look complete. */
+export function assertRowLimit(rows: number, max: number | null): void {
+  if (max !== null && rows > max) throw badRequest(`Maximum rows (${max}) exceeded. Use pagination or filters.`);
 }
 
 /** Laravel LengthAwarePaginator. */

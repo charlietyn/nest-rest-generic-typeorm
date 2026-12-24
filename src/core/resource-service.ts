@@ -83,11 +83,10 @@ export class ResourceService {
       hierarchyFieldOf(model, 'listing');
       const options = parseListHierarchy(params.hierarchy);
       if (options) {
-        const tree = await this.trees.list(prepared, options);
         const { pagination } = params;
-        return pagination === null || pagination === undefined
-          ? { data: tree }
-          : paginateRoots(tree, pagination, model.perPage, filtering);
+        const paged = pagination !== null && pagination !== undefined;
+        const tree = await this.trees.list(prepared, options, paged);
+        return paged ? paginateRoots(tree, pagination, model.perPage, filtering) : { data: tree };
       }
     }
     const page = parsePagination(params.pagination, model.perPage, filtering);

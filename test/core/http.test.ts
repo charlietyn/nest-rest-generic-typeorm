@@ -3,9 +3,10 @@ import { listAbilities, requiredAbilities } from '../../src/core/abilities.js';
 import { SYSTEM_CONTEXT } from '../../src/core/request-context.js';
 import type { RequestContext } from '../../src/core/request-context.js';
 import { createCoreRuntime } from '../../src/core/runtime.js';
+import { RelationService } from '../../src/core/relation-service.js';
 import { ResourceService } from '../../src/core/resource-service.js';
 import { RestController } from '../../src/core/rest-controller.js';
-import { Products, Tags } from './support/catalog.js';
+import { Categories, Products, Tags } from './support/catalog.js';
 import { startClient } from './support/client.js';
 import type { Client, Json } from './support/client.js';
 
@@ -446,6 +447,101 @@ describe('fields by role (D24)', () => {
     } finally {
       await guarded.app.close();
     }
+  });
+});
+
+describe('limits of a read (D27)', () => {
+  const path = (levels: number): string => Array.from({ length: levels }, () => 'parent').join('.');
+  const cycle = ['parent', 'categories', 'parent', 'categories', 'parent', 'categories'].join('.');
+  const TREE = '/catalog/categories';
+  const READS: [string, string, Record<string, unknown>?][] = [
+    ['list', TREE],
+    ['first match', `${TREE}/one`],
+    ['detail', `${TREE}/3`],
+    ['tree', TREE, { hierarchy: true }],
+    ['tree of a record', `${TREE}/3`, { hierarchy: { mode: 'with_descendants' } }],
+    ['metrics', TREE, { with_aggregates: [{ relation: 'products', function: 'count', column: '*', as: 'n' }] }],
+    ['relation list', `${TREE}/1/categories`],
+    ['relation detail', `${TREE}/1/categories/2`],
+    ['excel', `${TREE}/export-excel`],
+    ['pdf', `${TREE}/export-pdf`],
+    ['relation excel', `${TREE}/1/categories/export/excel`],
+    ['relation pdf', `${TREE}/1/categories/export/pdf`],
+  ];
+
+  it.each(READS)('loads five levels, and refuses the sixth before any query: %s', async (_name, url, query = {}) => {
+    const { calls } = client.adapter;
+    const get = (relations: unknown) => client.send('GET', url, { query: { ...query, relations } });
+    expect((await get([path(5)])).status).toBe(200);
+    calls.length = 0;
+    for (const relations of [[path(6)], ['parent', `${path(6)}:id,name`], path(6), { a: path(6) }, [cycle], [path(2000)]]) {
+      const answer = await get(relations);
+      expect(answer.status).toBe(400);
+      expect(JSON.stringify(answer.body)).toContain('Maximum relation depth (5) exceeded.');
+    }
+    expect(calls).toEqual([]);
+  });
+
+  it('loads nothing for lists and objects nested in the list', async () => {
+    const nested = [{ parent: { parent: [path(6)] } }, [path(6)], { relations: ['parent'] }];
+    const answer = await client.send('GET', `${TREE}/3`, { query: { relations: nested } });
+    expect(answer.status).toBe(200);
+    expect(answer.body).not.toHaveProperty('parent');
+  });
+
+  const limited = (filtering: object) =>
+    new ResourceService(createCoreRuntime({ adapter: client.adapter, config: { filtering } }), Categories);
+
+  it('takes other limits, and refuses one that would never act', async () => {
+    await expect(limited({ maxRelationDepth: 1 }).list({ relations: ['parent.parent'] })).rejects.toThrow('relation depth (1)');
+    await expect(limited({ maxRelationDepth: 6 }).list({ relations: [path(6)] })).resolves.toHaveProperty('data');
+    for (const filtering of [{ maxRelationDepth: Number.NaN }, { maxPageSize: 0 }, { maxPageSize: 1.5 }]) {
+      expect(() => limited(filtering)).toThrow('filtering.max');
+    }
+  });
+
+  it('has no page limit unless one is set', async () => {
+    const all = (await limited({}).list()) as { data: unknown[] };
+    const total = all.data.length;
+    expect(await limited({}).list({ pagination: { pageSize: 100_000 } })).toMatchObject({ per_page: 100_000 });
+    const exact = limited({ maxPageSize: total });
+    expect(await exact.list()).toEqual(all);
+    expect((await exact.exportTable({})).rows).toHaveLength(total);
+    await expect(exact.list({ hierarchy: true })).resolves.toHaveProperty('data');
+  });
+
+  it('answers 400 over maxPageSize, never part of the rows', async () => {
+    const service = limited({ maxPageSize: 2 });
+    const { calls } = client.adapter;
+    calls.length = 0;
+    for (const pagination of [{ pageSize: 3 }, { pageSize: '3', infinity: true }]) {
+      await expect(service.list({ pagination })).rejects.toThrow('pagination.pageSize: must not exceed 2.');
+    }
+    expect(calls).toEqual([]);
+    for (const read of [
+      () => service.list({ relations: ['parent'] }),
+      () => service.list({ hierarchy: true }),
+      () => service.exportTable({}),
+    ]) {
+      await expect(read()).rejects.toThrow('Maximum rows (2) exceeded. Use pagination or filters.');
+    }
+    // The model's own page size is brought down; filters make a list fit.
+    expect(await service.list({ pagination: { page: 1 } })).toMatchObject({ per_page: 2 });
+    expect(await service.list({ hierarchy: true, pagination: { page: 1 } })).toMatchObject({ per_page: 2 });
+    expect(await service.list({ oper: ['id|in|1,2'] })).toHaveProperty('data.length', 2);
+  });
+
+  it('holds in relation endpoints too', async () => {
+    const service = limited({ maxPageSize: 1 });
+    const relations = new RelationService(service, { categories: {} });
+    const [read, file] = [
+      (params: object) => relations.list('categories', 1, params, SYSTEM_CONTEXT),
+      () => relations.exportTable('categories', 1, {}, SYSTEM_CONTEXT),
+    ];
+    await expect(read({})).rejects.toThrow('Maximum rows (1) exceeded');
+    await expect(file()).rejects.toThrow('Maximum rows (1) exceeded');
+    await expect(read({ pagination: { pageSize: 2 } })).rejects.toThrow('must not exceed 1.');
+    expect(await read({ pagination: { pageSize: 1 } })).toHaveProperty('data.length', 1);
   });
 });
 

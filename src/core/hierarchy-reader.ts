@@ -4,6 +4,7 @@ import { buildTree, findNode, hierarchyFieldOf } from './hierarchy.js';
 import type { HierarchyOptions, ListMode, ShowMode, TreeNode } from './hierarchy.js';
 import type { LoadedRecord } from './loaded-record.js';
 import type { ModelDefinition } from './metadata.js';
+import { assertRowLimit } from './pagination.js';
 import type { PreparedRead, ResourceReader } from './resource-reader.js';
 import type { CoreRuntime } from './runtime.js';
 import { serializeRecord } from './serializer.js';
@@ -17,8 +18,8 @@ export class HierarchyReader {
     private readonly reader: ResourceReader,
   ) {}
 
-  /** The whole tree of a list request; pagination applies to its roots afterwards. */
-  async list(prepared: PreparedRead, options: HierarchyOptions<ListMode>): Promise<Row[]> {
+  /** The whole tree of a list request; pagination, when `paged`, applies to its roots afterwards. */
+  async list(prepared: PreparedRead, options: HierarchyOptions<ListMode>, paged: boolean): Promise<Row[]> {
     const field = hierarchyFieldOf(prepared.model, 'listing');
     const read = withTreeColumns(prepared, field);
     const matched = await this.reader.fetch(read, {
@@ -26,7 +27,9 @@ export class HierarchyReader {
       limit: this.maxNodes + 1,
     });
     this.assertSize(matched.length);
-    return buildTree(await this.expand(read, matched, options.mode, field), options);
+    const nodes = await this.expand(read, matched, options.mode, field);
+    if (!paged) assertRowLimit(nodes.length, this.runtime.config.filtering.maxPageSize);
+    return buildTree(nodes, options);
   }
 
   async show(prepared: PreparedRead, options: HierarchyOptions<ShowMode>, id: unknown): Promise<Row> {

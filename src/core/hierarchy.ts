@@ -136,7 +136,11 @@ export function paginateRoots(
   perPage: number,
   config: CoreConfig['filtering'],
 ): Row {
-  const request = parsePagination(pagination ?? {}, perPage, config) ?? { mode: 'page', page: 1, size: perPage };
+  const request = parsePagination(pagination ?? {}, perPage, config) ?? {
+    mode: 'page',
+    page: 1,
+    size: Math.min(perPage, config.maxPageSize ?? perPage),
+  };
   const total = tree.length;
   if (request.mode === 'cursor') {
     const start = decodeIndex(request.cursor);

@@ -9,7 +9,7 @@ import { LoadedRecord } from './loaded-record.js';
 import type { ModelDefinition, RelationDefinition } from './metadata.js';
 import type { FilterBudget } from './oper-parser.js';
 import { parseOrderBy, withTieBreaker } from './order-by.js';
-import { cursorEnvelope, pageEnvelope, planCursor, readCursorPage } from './pagination.js';
+import { assertRowLimit, cursorEnvelope, pageEnvelope, planCursor, readCursorPage } from './pagination.js';
 import type { CursorPlan, PageRequest } from './pagination.js';
 import type { ColumnSelection, RelationMetric, TransactionHandle } from './ports.js';
 import type { ReadParams } from './read-params.js';
@@ -144,7 +144,7 @@ export class ResourceReader {
     tx?: TransactionHandle,
   ): Promise<RecordPage> {
     const where = await this.resolveWhere(prepared, tx);
-    if (!page) return { mode: 'all', records: await this.fetch(prepared, { where }, tx) };
+    if (!page) return { mode: 'all', records: await this.fetchAll(prepared, where, tx) };
     if (page.mode === 'page') {
       const total = await this.runtime.adapter.reads.count(
         prepared.model,
@@ -184,9 +184,15 @@ export class ResourceReader {
     return records[0] ?? null;
   }
 
+  /** Every row, unless there are more than `maxPageSize`: then nothing else is read. */
+  fetchAll(prepared: PreparedRead, where: FilterNode | null, tx?: TransactionHandle): Promise<LoadedRecord[]> {
+    const { maxPageSize } = this.runtime.config.filtering;
+    return this.fetch(prepared, { where, ...(maxPageSize === null ? {} : { limit: maxPageSize + 1, complete: true }) }, tx);
+  }
+
   async fetch(
     prepared: PreparedRead,
-    plan: { where: FilterNode | null; limit?: number; offset?: number; cursor?: CursorPlan },
+    plan: { where: FilterNode | null; limit?: number; offset?: number; cursor?: CursorPlan; complete?: boolean },
     tx?: TransactionHandle,
   ): Promise<LoadedRecord[]> {
     const { model, tree, scope } = prepared;
@@ -211,6 +217,7 @@ export class ResourceReader {
       },
       transactionFor(tx, model.connection),
     );
+    if (plan.complete) assertRowLimit(rows.length, this.runtime.config.filtering.maxPageSize);
     const shown = visible && new Set([...visible, ...metrics.map((metric) => metric.alias)]);
     const values = rows.map((row) => withMetrics(row, metrics));
     const pivots = scope?.pivot ? await this.pivotsOf(scope.pivot, values, tx) : null;

@@ -14,6 +14,7 @@ import type { PivotEntry, TransactionHandle } from './ports.js';
 import { entityKeys } from './read-params.js';
 import type { ReadParams } from './read-params.js';
 import { keyText, parseKey, recordsWith, uniqueRecordKeys } from './record-key.js';
+import { parseRelations } from './relation-paths.js';
 import type { RequestContext } from './request-context.js';
 import { envelope, plainRead, scopeOf } from './resource-reader.js';
 import type { ReadScope } from './resource-reader.js';
@@ -84,6 +85,7 @@ export class RelationService {
   }
 
   async list(name: string, parentId: ParentId, params: ReadParams, request: RequestContext): Promise<Row> {
+    this.assertLoadable(name, params);
     const target = await this.target(name, parentId, request);
     const { reader, runtime } = this.parent;
     const options = { endpoint: 'relation', scope: target.scope } as const;
@@ -104,6 +106,7 @@ export class RelationService {
     request: RequestContext,
   ): Promise<Row> {
     rejectAggregates({ ...params }, 'relation detail');
+    this.assertLoadable(name, params);
     const target = await this.target(name, parentId, request);
     const { reader } = this.parent;
     const options = { endpoint: 'relation', scope: target.scope, single: true } as const;
@@ -120,6 +123,7 @@ export class RelationService {
     request: RequestContext,
   ): Promise<ExportTable> {
     rejectAggregates({ ...params }, 'relation export');
+    this.assertLoadable(name, params);
     const target = await this.target(name, parentId, request);
     const { reader } = this.parent;
     const options = { endpoint: 'relation', scope: target.scope } as const;
@@ -356,6 +360,11 @@ export class RelationService {
     const relation = options && this.parent.model.relations[options.relation ?? name];
     if (!options || !relation) throw badRequest(`Relation '${name}' is not configured on ${this.owner}`);
     return { options, relation };
+  }
+
+  /** Refuses too deep a path before the parent is read. */
+  private assertLoadable(name: string, { relations }: ReadParams): void {
+    parseRelations(relations, this.relatedModel(name), this.parent.runtime.config.filtering);
   }
 
   private async target(name: string, parentId: ParentId, request: RequestContext): Promise<Target> {

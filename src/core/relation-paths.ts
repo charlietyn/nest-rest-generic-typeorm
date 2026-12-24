@@ -6,6 +6,7 @@ import { decodeJson } from './json-parameter.js';
 import { isList, isRecord } from './values.js';
 
 type Filtering = Pick<CoreConfig['filtering'], 'strictRelations'>;
+type Loading = Pick<CoreConfig['filtering'], 'strictRelations' | 'maxRelationDepth'>;
 
 /** One requested relation: `user.roles:id,name`. */
 export interface RelationRequest {
@@ -81,12 +82,21 @@ export function parseRelation(value: string): RelationRequest {
   return { path, segments: path.split('.'), fields: fields?.length ? fields : null };
 }
 
-/** `relations`: a list, its JSON, a single name, or a list holding `all`. */
-export function parseRelations(value: unknown, model: ModelDefinition, config: Filtering): RelationRequest[] {
+/**
+ * `relations`: a list, its JSON, a single name, or a list holding `all`. Only a path goes deeper:
+ * lists and objects inside the list are ignored.
+ */
+export function parseRelations(value: unknown, model: ModelDefinition, config: Loading): RelationRequest[] {
   const decoded = typeof value === 'string' ? decodeRelationText(value) : value;
   const list = isList(decoded) ? decoded : isRecord(decoded) ? Object.values(decoded) : [];
   const names = list.includes('all') ? allowedRelations(model, config) : list;
-  return names.filter((name): name is string => typeof name === 'string' && name.trim() !== '').map(parseRelation);
+  const requests = names
+    .filter((name): name is string => typeof name === 'string' && name.trim() !== '')
+    .map(parseRelation);
+  if (requests.some(({ segments }) => segments.length > config.maxRelationDepth)) {
+    throw badRequest(`Maximum relation depth (${config.maxRelationDepth}) exceeded.`);
+  }
+  return requests;
 }
 
 function decodeRelationText(value: string): unknown {

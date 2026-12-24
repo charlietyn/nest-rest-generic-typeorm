@@ -53,6 +53,11 @@ app.useGlobalFilters(new RestExceptionFilter({ driverError: (error) => adapter.d
 - **`writes: 'links'`** makes `POST` and `DELETE` on a many-to-many relation attach and detach. By default they
   create and delete the related record, as the routes generated for Laravel do. `/attach`, `/sync`, `/toggle`,
   `/detach` and `/pivot` exist in both cases.
+- **Limits of a read** (`config.filtering`). `maxRelationDepth` (5) bounds each path in `relations`, wherever it
+  is requested; a deeper one answers 400 before any query. In relation endpoints the relation of the route
+  does not count. `maxPageSize` (`null`: no limit) bounds the rows of a list or export. Asking for a larger
+  page, or for an unpaginated list, tree or export with more rows, answers 400: rows are never cut in silence.
+  A model whose own page size is larger uses the limit. It does not count the rows of loaded relations.
 - **`reparent: true`** lets an update move a record to another parent. Off by default.
 - **Validation** is a `RequestValidator`. Its `scenario` comes from the handler, never from the request.
   A list in a create body arrives as `bulk_create`: refuse a scenario you have no rules for, or
