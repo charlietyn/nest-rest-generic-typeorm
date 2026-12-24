@@ -38,7 +38,8 @@ beforeAll(async () => {
   await fill(aux, 'audit_notes', range(1000).map((n) => ({ id: first + n, product_id: first + n, code: `Q-${n}`, message: 'x', severity: 1 })));
 });
 afterAll(async () => {
-  console.log(`Statements on ${client.dialect} for ${SIZES.join('/')} rows\n${Object.entries(table).map(([name, counts]) => `${name}: ${counts.join(' / ')}`).join('\n')}`);
+  // Straight to the terminal: Jest drops what it buffers after the last test.
+  process.stderr.write(`Statements on ${client.dialect} for ${SIZES.join('/')} rows\n${Object.entries(table).map(([name, counts]) => `${name}: ${counts.join(' / ')}`).join('\n')}\n`);
   await client.close();
 });
 

@@ -37,6 +37,11 @@ eliminando los avisos altos y críticos del lockfile. Permanecen avisos moderado
   esa delimitación no equivale a declarar segura toda la dependencia. No se fuerza una
   versión mayor de `uuid` incompatible mediante overrides.
 
+La revisión del 24-12-2026 da 0 avisos en `npm audit --omit=dev`, porque la biblioteca no tiene
+dependencias propias. El árbol completo da 37 (3 críticos, 8 altos), que afectan a drivers y herramientas
+de prueba (`mongodb`, `mssql`/`tedious`, Jest, ESLint) y a peers que instala tu aplicación: `exceljs`
+(`unzipper`, `uuid`) y `@nestjs/platform-express` (`multer`, `body-parser`). Revísalos allí.
+
 Avisos: https://github.com/advisories/GHSA-hp3w-g68c-fv3c y
 https://github.com/advisories/GHSA-w5hq-g745-h8pq.
 
