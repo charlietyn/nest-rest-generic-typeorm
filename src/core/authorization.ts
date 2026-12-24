@@ -117,7 +117,7 @@ export function rolesOfUser(user: unknown): readonly string[] {
     .filter((role): role is string => typeof role === 'string');
 }
 
-/** `off`: `fieldsByRole` is not enforced; `silent` drops the fields; `strict` answers 403. */
+/** `off`: `fieldsByRole` is not enforced; `silent` drops the fields (default); `strict` answers 403. */
 export type FieldWriteMode = 'off' | 'silent' | 'strict';
 
 /** Removes fields the caller may not write or, in strict mode, rejects the request. */

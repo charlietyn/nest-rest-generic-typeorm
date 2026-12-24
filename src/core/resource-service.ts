@@ -250,14 +250,40 @@ export class ResourceService {
   /** Values a client may write: known fillable columns the caller's roles allow. */
   fillable(payload: unknown, request: RequestContext): Row {
     if (!isRecord(payload)) throw badRequest('Bad Request:Params must be an array or object value');
-    const { runtime, model } = this;
-    const mode = this.options.fieldWriteMode ?? runtime.fieldWriteMode;
-    const denied =
-      request.internal || mode === 'off' ? [] : runtime.fieldAuthorizer.deniedFields(model, request.user);
+    const { model } = this;
+    const { denied, mode } = this.fieldRule(request);
     const allowed = authorizeFields(payload, denied, mode);
     const values = Object.entries(allowed).filter(([name, value]) => value !== undefined && model.fillable.includes(name));
     for (const [name, value] of values) this.assertSingle(name, value);
     return Object.fromEntries(values);
+  }
+
+  /**
+   * A body without the fields the caller may not write, so that no rule judges them.
+   * `listed` looks inside the lists or objects the body wraps its records in, too.
+   */
+  authorized(body: unknown, request: RequestContext, listed: boolean): unknown {
+    const { denied, mode } = this.fieldRule(request);
+    if (denied.length === 0) return body;
+    const strip = (value: unknown, depth: number): unknown => {
+      if (isList(value)) return value.map((item) => (isRecord(item) ? authorizeFields(item, denied, mode) : item));
+      if (!isRecord(value)) return value;
+      const entries = Object.entries(authorizeFields(value, denied, mode));
+      if (depth === 0) return Object.fromEntries(entries);
+      return Object.fromEntries(
+        entries.map(([key, item]) => [key, findColumn(this.model, key) ? item : strip(item, depth - 1)]),
+      );
+    };
+    // `{"products": {"0": {...}}}` is the deepest accepted form.
+    return strip(body, listed ? 2 : 0);
+  }
+
+  private fieldRule(request: RequestContext): { denied: readonly string[]; mode: FieldWriteMode } {
+    const { runtime, model } = this;
+    const declared = Object.keys(model.fieldsByRole).length > 0;
+    const mode = this.options.fieldWriteMode ?? runtime.fieldWriteMode ?? (declared ? 'silent' : 'off');
+    const free = request.internal || mode === 'off';
+    return { mode, denied: free ? [] : runtime.fieldAuthorizer.deniedFields(model, request.user) };
   }
 
   /** A list or an object belongs in a JSON column: anywhere else an ORM would store it as odd text. */

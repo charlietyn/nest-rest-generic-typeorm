@@ -60,7 +60,9 @@ app.useGlobalFilters(new RestExceptionFilter({ driverError: (error) => adapter.d
   `parent` carries the model and id of the parent in relation routes. `DatabaseRules` has the database rules.
 - **Permissions**: `requiredAbilities(handler, request)` tells a guard what a request needs, and
   `listAbilities(Controller, relations)` what a controller can ask for.
-- **`fieldsByRole`** is enforced only where `fieldWriteMode` is `silent` or `strict` (runtime or service).
+- **`fieldsByRole`** protects a model as soon as it declares it: fields the caller's roles do not hold are
+  dropped (`silent`) before validation and again before the write, in lists and relation routes too.
+  `fieldWriteMode` (service first, then runtime) changes that: `strict` answers 403, `off` disables it.
 - **`@UserRelationRoutes('skills')`** adds `/users/skills`, whose parent is the caller. It needs `userModel`.
   Its paths must be registered before `:id`: do not redeclare parameterised routes in that class.
 - **Composite keys** are addressed in full: `/prices/1,EUR`, in key order, or an object with every key column

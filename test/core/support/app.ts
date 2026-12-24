@@ -219,7 +219,8 @@ export async function serveCatalog<Adapter extends OrmAdapter>(
 ): Promise<CatalogApp<Adapter>> {
   const { adapter } = options;
   const validator = new CatalogValidator(adapter, catalogRules);
-  const settings: CoreRuntimeOptions = { validator, userModel: Users, ...options };
+  // The recorded Laravel routes carry no `role.filter` middleware, except the two that set their own mode.
+  const settings: CoreRuntimeOptions = { validator, userModel: Users, fieldWriteMode: 'off', ...options };
   const runtime = createCoreRuntime(settings);
   const logs: string[] = [];
   const record = (...values: unknown[]): void => void logs.push(values.map(String).join(' '));

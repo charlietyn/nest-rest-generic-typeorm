@@ -26,8 +26,8 @@ export interface CoreRuntimeOptions {
   relationAuthorizer?: RelationAuthorizer;
   fieldAuthorizer?: FieldWriteAuthorizer;
   /**
-   * What to do with fields the caller may not write. `off` by default: as in RGC, where the
-   * `role.filter` middleware is added per route. Enable it here or per `ResourceService`.
+   * What to do with fields the caller may not write. By default a model that declares
+   * `fieldsByRole` drops them (`silent`); only an explicit `off`, here or per `ResourceService`, does not.
    */
   fieldWriteMode?: FieldWriteMode;
   validator?: RequestValidator;
@@ -49,7 +49,8 @@ export interface CoreRuntime {
   readonly filters: FilterParser;
   readonly relationAuthorizer: RelationAuthorizer;
   readonly fieldAuthorizer: FieldWriteAuthorizer;
-  readonly fieldWriteMode: FieldWriteMode;
+  /** Unset: each model decides, by declaring `fieldsByRole` or not. */
+  readonly fieldWriteMode: FieldWriteMode | undefined;
   readonly validator: RequestValidator | null;
   readonly exporter: ExportRenderer;
   readonly requestContext: RequestContextFactory;
@@ -72,7 +73,7 @@ export function createCoreRuntime(options: CoreRuntimeOptions): CoreRuntime {
     relationAuthorizer:
       options.relationAuthorizer ?? new AbilityRelationAuthorizer(config, options.authorization ?? null),
     fieldAuthorizer: options.fieldAuthorizer ?? new RoleFieldWriteAuthorizer(),
-    fieldWriteMode: options.fieldWriteMode ?? 'off',
+    fieldWriteMode: options.fieldWriteMode,
     validator: options.validator ?? null,
     exporter: options.exporter ?? new DefaultExportRenderer(),
     requestContext: options.requestContext ?? defaultRequestContext,

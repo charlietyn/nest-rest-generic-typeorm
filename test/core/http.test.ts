@@ -2,9 +2,10 @@ import ExcelJS from 'exceljs';
 import { listAbilities, requiredAbilities } from '../../src/core/abilities.js';
 import { SYSTEM_CONTEXT } from '../../src/core/request-context.js';
 import type { RequestContext } from '../../src/core/request-context.js';
+import { createCoreRuntime } from '../../src/core/runtime.js';
 import { ResourceService } from '../../src/core/resource-service.js';
 import { RestController } from '../../src/core/rest-controller.js';
-import { Products } from './support/catalog.js';
+import { Products, Tags } from './support/catalog.js';
 import { startClient } from './support/client.js';
 import type { Client, Json } from './support/client.js';
 
@@ -385,6 +386,66 @@ describe('bulk create chosen by its list (D20)', () => {
 
   it('keeps the size limit of the body', async () => {
     expect((await bulk([PRODUCT, { ...PRODUCT, description: 'x'.repeat(200_000) }])).status).toBe(413);
+  });
+});
+
+describe('fields by role (D24)', () => {
+  const caller = (role: string | null) =>
+    ({ ...SYSTEM_CONTEXT, internal: undefined, user: role === null ? null : { role }, userId: 2 }) as unknown as RequestContext;
+  /** What a caller may write of a price, a stock and a name. */
+  const written = (service: ResourceService, role: string | null): string[] =>
+    Object.keys(service.fillable({ name: 'x', price: '1.00', stock: 1 }, caller(role)));
+  const runtime = (fieldWriteMode?: 'off' | 'strict') =>
+    createCoreRuntime({ adapter: client.adapter, ...(fieldWriteMode ? { fieldWriteMode } : {}) });
+
+  it('protects a model that declares the map, without any setting', () => {
+    const service = new ResourceService(runtime(), Products);
+    expect(written(service, 'Editor')).toEqual(['name', 'stock']);
+    expect(written(service, 'Administrator')).toEqual(['name', 'price']);
+    expect(written(service, null)).toEqual(['name']);
+    expect(Object.keys(service.fillable({ name: 'x', price: '1.00' }, SYSTEM_CONTEXT))).toEqual(['name', 'price']);
+  });
+
+  it('is turned off or made strict only on purpose, the service first', () => {
+    const all = ['name', 'price', 'stock'];
+    expect(written(new ResourceService(runtime('off'), Products), null)).toEqual(all);
+    expect(written(new ResourceService(runtime(), Products, { fieldWriteMode: 'off' }), null)).toEqual(all);
+    expect(written(new ResourceService(runtime('off'), Products, { fieldWriteMode: 'silent' }), null)).toEqual(['name']);
+    expect(() => written(new ResourceService(runtime('strict'), Products), null)).toThrow('not allowed to modify');
+  });
+
+  it('changes nothing for a model without the map', () => {
+    const fieldAuthorizer = { deniedFields: () => ['name'] };
+    const service = new ResourceService(createCoreRuntime({ adapter: client.adapter, fieldAuthorizer }), Tags);
+    expect(service.fillable({ name: 'x' }, caller(null))).toEqual({ name: 'x' });
+  });
+
+  it('applies to validation, lists and relation routes alike', async () => {
+    const guarded = await startClient({ fieldWriteMode: 'silent' });
+    try {
+      const seen = () => JSON.stringify(guarded.validator.seen.at(-1)?.payload);
+      // The caller has no role: `price` is dropped, so the rule that requires it answers.
+      for (const body of [PRODUCT, { products: [PRODUCT] }, { products: { 0: PRODUCT } }]) {
+        const answer = await guarded.send('POST', '/catalog/products', { body });
+        expect(answer.status).toBe(406);
+        expect(seen()).toContain('NEW-1');
+        expect(seen()).not.toContain('price');
+      }
+      const update = await guarded.send('PUT', '/catalog/products/1', { body: { id: 1, name: 'Renamed', price: '0.01' } });
+      expect(update.status).toBe(200);
+      const child = { ...PRODUCT, status: 'draft' };
+      const related = '/catalog/categories/3/products';
+      const moved = await guarded.send('PUT', `${related}/1`, { body: { id: 1, name: 'Child', price: '0.01', stock: 0 } });
+      expect(moved.status).toBe(200);
+      expect(seen()).not.toContain('price');
+      // No price reaches the table, and it is required.
+      expect((await guarded.send('POST', related, { body: child })).status).toBe(422);
+      const stored = guarded.adapter.database.table('main', 'products').rows;
+      expect(stored.find(({ id }) => id === 1)).toMatchObject({ name: 'Child', price: '1499.99', stock: 10 });
+      expect(JSON.stringify(stored)).not.toContain('0.01');
+    } finally {
+      await guarded.app.close();
+    }
   });
 });
 

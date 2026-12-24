@@ -571,17 +571,25 @@ export abstract class RestController {
       assertReadableBody(request);
       return request.body;
     }
+    const context = this.context(request);
     const payload = await validator.validate({
       scenario,
       model: target.model ?? this.service.model,
       ...(target.relation === undefined ? {} : { relation: target.relation }),
       ...(target.parent === undefined ? {} : { parent: target.parent }),
       ...(target.id === undefined ? {} : { id: target.id }),
-      payload: request.body,
-      request: this.context(request),
+      payload: this.writable(request.body, scenario, target.relation, context),
+      request: context,
     });
     assertReadableBody(request);
     return payload;
+  }
+
+  /** Fields the caller may not write leave the body before any rule sees them, as in Laravel. */
+  private writable(body: unknown, scenario: string, relation: string | undefined, context: RequestContext): unknown {
+    if (!/^(bulk_)?(create|update)$/.test(scenario)) return body;
+    const service = relation === undefined ? this.service : this.relations.relatedService(relation);
+    return service.authorized(body, context, relation !== undefined || scenario.startsWith('bulk_'));
   }
 
   private validatedRelation(

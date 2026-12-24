@@ -73,6 +73,11 @@ export class RelationService {
     return this.definition(name).relation.target();
   }
 
+  /** Service that writes the related records. */
+  relatedService(name: string): ResourceService {
+    return new ResourceService(this.parent.runtime, this.relatedModel(name).ref);
+  }
+
   /** Whether the relation's plain write routes attach and detach. */
   writesLinks(name: string): boolean {
     return this.definition(name).options.writes === 'links';
