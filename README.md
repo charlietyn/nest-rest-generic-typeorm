@@ -164,6 +164,10 @@ Las entidades pueden declarar `MODEL`, `RELATIONS`, `HIDDEN`, `AGGREGATES`, `HIE
 que tiene preferencia. Los campos de `FIELDS_BY_ROLE` que el usuario no puede escribir se descartan;
 `fieldWriteMode: 'strict'` responde 403 y solo un `'off'` explícito desactiva la protección.
 
+`filtering.maxRelationDepth` (5) limita los niveles de cada ruta de `relations`; una más profunda responde
+400 sin consultar la base de datos. `filtering.maxPageSize` (sin límite por defecto) limita las filas de un
+listado o exportación, con o sin paginación. Pedir más responde 400: nunca se recortan filas en silencio.
+
 `forRoot()` y `forRootAsync()` aceptan también `validator`, `authorization`, `relationAuthorizer`,
 `fieldAuthorizer`, `requestContext`, `fieldWriteMode`, `exporter`, `instrumentation` y `userModel`.
 
@@ -227,6 +231,7 @@ CRUD sigue disponible. Sin `validator` no se validan reglas, solo tipos de colum
 
 - Las escrituras de una petición van en una transacción por conexión. No hay transacciones
   distribuidas: si falla el commit de la segunda conexión, la primera ya está confirmada.
+- Las exportaciones de relaciones no pasan por el `exportData` que sobrescriba un servicio.
 - Declara en la entidad los valores por defecto de la base de datos si usas SQLite: TypeORM escribe
   `NULL` en las columnas que faltan.
 - MySQL y SQL Server ordenan los `NULL` primero al ascender, PostgreSQL al final; `like` distingue

@@ -21,6 +21,7 @@ README.md, sección «Migración desde la versión anterior».
 ### Añadido
 
 - Varias conexiones con relaciones, filtros y transacciones entre ellas; `@CrossConnectionRelation`.
+- Límite de profundidad al cargar relaciones (`maxRelationDepth`, 5) y `maxPageSize` opcional.
 - `@BelongsToMany` para tablas pivote con atributos; claves compuestas; agregados; borrado suave y restauración.
 - `GenericRestModule.forRootAsync`, `RestExceptionFilter`, `useLaravelBodies`, `HIDDEN`, `AGGREGATES`.
 - Probado sobre PostgreSQL, MySQL, SQL Server y SQLite. MongoDB se rechaza con un error claro.

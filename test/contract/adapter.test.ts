@@ -123,6 +123,21 @@ describe('isolation', () => {
   });
 });
 
+describe('depth of loaded relations', () => {
+  const urls = ['/catalog/categories', '/catalog/categories/3', '/catalog/categories/1/categories'];
+
+  it.each(urls)('sends nothing for a sixth level: %s', async (url) => {
+    const load = (levels: number) => {
+      const relations = [Array.from({ length: levels }, () => 'parent').join('.')];
+      return client.log.of(() => client.send('GET', url, { query: { relations } }));
+    };
+    expect((await load(5)).result.status).toBe(200);
+    const { result, statements } = await load(6);
+    expect(result.status).toBe(400);
+    expect(statements).toEqual([]);
+  });
+});
+
 describe('transactions', () => {
   it('undoes a list when one record fails, and says so to the driver', async () => {
     const before = await count('products');

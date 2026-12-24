@@ -163,6 +163,8 @@ const cacheStore = {
   filtering: {
     maxDepth: 5,            // max nesting for oper/orderby
     maxConditions: 100,     // max leaf conditions per request
+    maxRelationDepth: 5,    // max levels of a path in `relations`; deeper is a 400
+    maxPageSize: null,      // max rows of a list or export, paginated or not; more is a 400
     strictRelations: true,  // require RELATIONS whitelist
     rejectInvalidJson: true,
   },
