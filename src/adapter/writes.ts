@@ -96,7 +96,12 @@ class Statements {
       const result = stored(value, column, name);
       const placeholder = 'bound' in result ? sql.bind(result.bound) : '';
       const content: unknown = 'bound' in result ? () => placeholder : result.native;
-      if (column.metadata) column.metadata.setEntityValue(entity, content);
+      if (column.metadata) {
+        // A foreign key without a property is written inside its relation, which a class field leaves undefined.
+        const { isVirtual, propertyName } = column.metadata;
+        if (isVirtual && propertyName in entity) entity[propertyName] ??= {};
+        column.metadata.setEntityValue(entity, content);
+      }
       else entity[column.databaseName] = content;
     }
     return entity;

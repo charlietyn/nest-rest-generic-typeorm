@@ -157,6 +157,9 @@ function schema({ target, table, columns, relations }: Declaration, dialect: Tes
         nullable: entry.endsWith('?'),
         primary: entry.endsWith('*'),
         ...(name === 'id' ? { generated: 'increment' } : {}),
+        // SQLite cannot be asked for the default of a column: TypeORM has to know it.
+        ...(name === 'position' ? { default: 0 } : {}),
+        ...(name === 'is_primary' ? { default: false } : {}),
       },
     ];
   });
