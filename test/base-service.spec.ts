@@ -1,118 +1,93 @@
 import 'reflect-metadata';
-import { DataSource, Repository } from 'typeorm';
-import { Product } from '../src/example/product.entity';
+import type { DataSource, Repository } from 'typeorm';
+import { BaseService, DEFAULT_CONFIG } from '../src';
+import type { Row } from '../src';
 import { Category } from '../src/example/category.entity';
-import { BaseService } from '../src/base/base.service';
-import { DEFAULT_CONFIG } from '../src/config/rest-generic.config';
-import { DataResult, PaginatedResult } from '../src/interfaces/service-result.interface';
+import { Product } from '../src/example/product.entity';
+import { openSqlite } from './support/sqlite';
 
 class ProductSvc extends BaseService<Product> {}
 class CategorySvc extends BaseService<Category> {}
 
-describe('nest-rest-generic-typeorm · BaseService', () => {
+describe('BaseService without the module', () => {
   let ds: DataSource;
   let productRepo: Repository<Product>;
-  let categoryRepo: Repository<Category>;
   let products: ProductSvc;
   let categories: CategorySvc;
+  const names = async (params: object): Promise<unknown[]> => {
+    const { data } = (await products.list(params)) as { data: Row[] };
+    return data.map((row) => row['name']);
+  };
 
-  beforeAll(async () => {
-    ds = new DataSource({
-      type: 'sqlite',
-      database: ':memory:',
-      entities: [Product, Category],
-      synchronize: true,
-    });
-    await ds.initialize();
+  beforeEach(async () => {
+    ds = await openSqlite([Product, Category]);
     productRepo = ds.getRepository(Product);
-    categoryRepo = ds.getRepository(Category);
     products = new ProductSvc(productRepo, DEFAULT_CONFIG);
-    categories = new CategorySvc(categoryRepo, DEFAULT_CONFIG);
-
-    const electronics = await categoryRepo.save(categoryRepo.create({ name: 'Electronics', parent_id: null }));
-    const phones = await categoryRepo.save(categoryRepo.create({ name: 'Phones', parent_id: electronics.id }));
-    await categoryRepo.save(categoryRepo.create({ name: 'Laptops', parent_id: electronics.id }));
-
+    categories = new CategorySvc(ds.getRepository(Category), DEFAULT_CONFIG);
+    await ds.getRepository(Category).save([
+      { id: 1, name: 'Electronics', parent_id: null },
+      { id: 2, name: 'Phones', parent_id: 1 },
+      { id: 3, name: 'Laptops', parent_id: 1 },
+      { id: 4, name: 'Garden', parent_id: null },
+    ]);
     await productRepo.save([
-      productRepo.create({ name: 'iPhone', price: 999, status: 'active', category_id: phones.id }),
-      productRepo.create({ name: 'Pixel', price: 799, status: 'active', category_id: phones.id }),
-      productRepo.create({ name: 'Cheap Phone', price: 49, status: 'inactive', category_id: phones.id }),
+      { name: 'iPhone', price: 999, status: 'active', category_id: 2 },
+      { name: 'Pixel', price: 799, status: 'active', category_id: 2 },
+      { name: 'Cheap Phone', price: 49, status: 'inactive', category_id: 2 },
+      { name: 'Hose', price: 20, status: 'active', category_id: 4 },
     ]);
   });
+  afterEach(() => ds.destroy());
 
-  afterAll(async () => ds.destroy());
-
-  it('filters with oper (and / >=)', async () => {
-    const res = (await products.list_all({ oper: { and: ['price|>=|500'] } })) as DataResult<Product[]>;
-    expect(res.data.map((p) => p.name).sort()).toEqual(['Pixel', 'iPhone']);
+  it.each([
+    ['both bounds of a range on one column', { oper: { and: ['price|>=|100', 'price|<=|800'] } }, ['Pixel']],
+    ['three conditions on one column', { oper: { and: ['price|>|10', 'price|<|900', 'price|!=|799'] } }, ['Cheap Phone', 'Hose']],
+    ['or', { oper: { or: ['name|=|iPhone', 'name|=|Pixel'] } }, ['iPhone', 'Pixel']],
+    ['in', { oper: { and: ['status|in|active,archived'] } }, ['iPhone', 'Pixel', 'Hose']],
+    ['or inside and', { oper: { and: ['status|=|active', { or: ['price|<|100', 'price|>|900'] }] } }, ['iPhone', 'Hose']],
+    ['attr with oper', { attr: { status: 'active' }, oper: { and: ['price|<|100'] } }, ['Hose']],
+    ['a relation', { oper: { category: { and: ['name|=|Phones'] } } }, ['iPhone', 'Pixel', 'Cheap Phone']],
+    ['a nested relation', { oper: { category: { parent: { and: ['name|=|Electronics'] } } } }, ['iPhone', 'Pixel', 'Cheap Phone']],
+  ])('filters by %s', async (_name, params, expected) => {
+    expect(await names({ ...params, orderby: [{ id: 'asc' }] })).toEqual(expected);
   });
 
-  it('filters with or', async () => {
-    const res = (await products.list_all({
-      oper: { or: ['name|=|iPhone', 'name|=|Pixel'] },
-    })) as DataResult<Product[]>;
-    expect(res.data).toHaveLength(2);
+  it('orders, by its own columns or a relation', async () => {
+    expect(await names({ orderby: [{ price: 'desc' }] })).toEqual(['iPhone', 'Pixel', 'Cheap Phone', 'Hose']);
+    expect((await names({ orderby: [{ 'category.name': 'asc' }] }))[0]).toBe('Hose');
   });
 
-  it('supports in operator', async () => {
-    const res = (await products.list_all({ oper: { and: ['status|in|active'] } })) as DataResult<Product[]>;
-    expect(res.data).toHaveLength(2);
+  it('refuses relations missing from RELATIONS', async () => {
+    await expect(products.list({ oper: { supplier: { and: ['name|=|x'] } } })).rejects.toMatchObject({ status: 400 });
+    await expect(products.list({ orderby: [{ 'supplier.secret': 'desc' }] })).rejects.toMatchObject({ status: 400 });
   });
 
-  it('filters by relation (whereHas style)', async () => {
-    const res = (await products.list_all({
-      oper: { category: { and: ['name|=|Phones'] } },
-      relations: ['category'],
-    })) as DataResult<Product[]>;
-    expect(res.data).toHaveLength(3);
-    expect(res.data[0].category.name).toBe('Phones');
+  it('loads relations and pages', async () => {
+    const page = await products.list({ relations: ['category'], pagination: { page: 1, pageSize: 3 }, orderby: [{ id: 'asc' }] });
+    expect(page).toMatchObject({ total: 4, last_page: 2, data: [{ name: 'iPhone', category: { name: 'Phones' } }, {}, {}] });
   });
 
-  it('orders results', async () => {
-    const res = (await products.list_all({ orderby: [{ price: 'desc' }] })) as DataResult<Product[]>;
-    expect(res.data.map((p) => p.name)).toEqual(['iPhone', 'Pixel', 'Cheap Phone']);
+  it('creates one or many, updates and deletes', async () => {
+    expect(await products.create({ name: 'Watch', price: 399 })).toMatchObject({ success: true, model: { id: 5, name: 'Watch' } });
+    const many = await products.create({ product: [{ name: 'A', price: 1 }, { name: 'B', price: 2 }] });
+    expect(many).toMatchObject({ success: true, 0: { model: { id: 6 } }, 1: { model: { id: 7 } } });
+    expect(await products.update(5, { price: 20 })).toMatchObject({ success: true, model: { price: 20 } });
+    expect(await products.destroy(5)).toMatchObject({ success: true });
+    expect(await productRepo.countBy({ id: 5 })).toBe(0);
   });
 
-  it('paginates', async () => {
-    const res = (await products.list_all({ pagination: { page: 1, pageSize: 2 } })) as PaginatedResult<Product>;
-    expect(res.data).toHaveLength(2);
-    expect(res.total).toBe(3);
-    expect(res.last_page).toBe(2);
+  it('writes nothing when one record of a list fails', async () => {
+    await expect(products.create({ product: [{ name: 'A', price: 1 }, { price: 2 }] })).rejects.toThrow();
+    expect(await productRepo.count()).toBe(4);
   });
 
-  it('creates (single) and bumps nothing without cache', async () => {
-    const res = await products.create({ name: 'Watch', price: 399, status: 'active' });
-    expect(res.success).toBe(true);
+  it('builds the tree of HIERARCHY_FIELD_ID', async () => {
+    const tree = await categories.list({ hierarchy: { filter_mode: 'with_descendants', children_key: 'children' }, attr: { name: 'Electronics' } });
+    expect(tree).toMatchObject({ data: [{ name: 'Electronics', children: [{ name: 'Phones' }, { name: 'Laptops' }] }] });
   });
 
-  it('creates in bulk via {product: [...]}', async () => {
-    const res = await products.create({ product: [{ name: 'A', price: 1 }, { name: 'B', price: 2 }] });
-    expect(res.success).toBe(true);
-    expect(res.models).toHaveLength(2);
-  });
-
-  it('updates by id', async () => {
-    const created = await products.create({ name: 'ToEdit', price: 10 });
-    const id = (created.model as Product).id;
-    const res = await products.update({ price: 20 }, id);
-    expect((res.model as Product).price).toBe(20);
-  });
-
-  it('destroys by id', async () => {
-    const created = await products.create({ name: 'ToDelete', price: 10 });
-    const id = (created.model as Product).id;
-    const res = await products.destroy(id);
-    expect(res.success).toBe(true);
-  });
-
-  it('builds hierarchy with descendants', async () => {
-    const res = (await categories.list_all({
-      hierarchy: { filter_mode: 'with_descendants', children_key: 'children' },
-      oper: { and: ['name|=|Electronics'] },
-    })) as DataResult<Record<string, unknown>[]>;
-    expect(res.data).toHaveLength(1);
-    const root = res.data[0];
-    expect(root.name).toBe('Electronics');
-    expect((root.children as unknown[]).length).toBe(2);
+  it('is stricter than SQLite with keys: another record is never reached', async () => {
+    await expect(products.destroy('1abc')).rejects.toThrow('Invalid value');
+    expect(await productRepo.count()).toBe(4);
   });
 });

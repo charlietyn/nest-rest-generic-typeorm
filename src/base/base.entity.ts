@@ -1,60 +1,31 @@
+import type { AggregatePermissions, ModelRef } from '../core/index';
+
 /**
- * Base entity carrying the static conventions used across the library.
- * These mirror the PHP `BaseModel` constants:
- *
- *   const MODEL              -> static MODEL
- *   const RELATIONS          -> static RELATIONS
- *   const HIERARCHY_FIELD_ID -> static HIERARCHY_FIELD_ID
- *   const CACHE_INVALIDATES  -> static CACHE_INVALIDATES
- *   protected $fieldKeyUpdate-> static FIELD_KEY_UPDATE
- *   protected $fieldsByRole  -> static FIELDS_BY_ROLE
- *
- * Concrete entities extend this and add the usual TypeORM decorators.
- *
- * @author Charlietyn (TypeScript/TypeORM port)
+ * Conventions of an entity as static members, the counterpart of the PHP
+ * `BaseModel` constants. `@RestModel` offers the same options and wins over them.
  */
 export abstract class BaseEntity {
-  /** Logical entity name; used as the root key for bulk create payloads. */
+  /** Logical name: key of the records in bulk payloads. Default: the class name. */
   static readonly MODEL: string = '';
 
-  /** Whitelist of relations that may be eager-loaded / filtered / ordered by. */
+  /** Relations clients may load, filter and order by. None by default. */
   static readonly RELATIONS: readonly string[] = [];
 
-  /**
-   * Self-referencing FK column enabling hierarchical listing
-   * (adjacency-list). When null, the `hierarchy` parameter is rejected.
-   */
+  /** Column with the parent of a tree. `null` rejects the `hierarchy` parameter. */
   static readonly HIERARCHY_FIELD_ID: string | null = null;
 
-  /** FQN class references whose cache version must also bump on writes. */
-  static readonly CACHE_INVALIDATES: readonly Function[] = [];
+  /** Other models whose cached reads a write to this one makes stale. */
+  static readonly CACHE_INVALIDATES: readonly ModelRef[] = [];
 
-  /** Alternative business key used to resolve updates (defaults to the PK). */
+  /** Column that identifies the record in updates instead of the primary key. */
   static readonly FIELD_KEY_UPDATE: string | null = null;
 
-  /**
-   * Role-to-field write restriction map: `{ role: [field, ...] }`.
-   * Fields not listed anywhere are writable by anyone.
-   */
-  static readonly FIELDS_BY_ROLE: Record<string, string[]> = {};
-}
+  /** `{ role: [field, ...] }`: fields only that role may write. Acts when `fieldWriteMode` is set. */
+  static readonly FIELDS_BY_ROLE: Readonly<Record<string, readonly string[]>> = {};
 
-/** Constructor type that also exposes the static convention members. */
-export interface EntityClass<T = unknown> extends Function {
-  new (...args: any[]): T;
-  MODEL?: string;
-  RELATIONS?: readonly string[];
-  HIERARCHY_FIELD_ID?: string | null;
-  CACHE_INVALIDATES?: readonly Function[];
-  FIELD_KEY_UPDATE?: string | null;
-  FIELDS_BY_ROLE?: Record<string, string[]>;
-}
+  /** Columns never returned nor accepted in filters. `select: false` hides a column too. */
+  static readonly HIDDEN: readonly string[] = [];
 
-export function getStatic<T>(cls: Function, key: string, fallback: T): T {
-  const value = (cls as unknown as Record<string, unknown>)[key];
-  return (value === undefined || value === null ? fallback : value) as T;
-}
-
-export function getDeclaredRelations(cls: Function): string[] {
-  return [...getStatic<readonly string[]>(cls, 'RELATIONS', [])];
+  /** Aggregate functions allowed per column. Without it, only what the core allows by default. */
+  static readonly AGGREGATES: AggregatePermissions | undefined = undefined;
 }

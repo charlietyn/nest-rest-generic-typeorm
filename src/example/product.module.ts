@@ -1,18 +1,16 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
-import { Product } from './product.entity';
 import { Category } from './category.entity';
+import { CategoryService } from './category.service';
+import { CategoryController, ProductController } from './product.controller';
+import { Product } from './product.entity';
 import { ProductService } from './product.service';
-import { ProductController } from './product.controller';
 
-/**
- * Wiring example. Register the entities and the generic service/controller.
- * Remember to import `GenericRestModule.forRoot({...})` once at the app root.
- */
+/** Import `GenericRestModule.forRoot()` once, at the root of the application. */
 @Module({
   imports: [TypeOrmModule.forFeature([Product, Category])],
-  providers: [ProductService],
-  controllers: [ProductController],
-  exports: [ProductService],
+  providers: [ProductService, CategoryService],
+  controllers: [ProductController, CategoryController],
+  exports: [ProductService, CategoryService],
 })
 export class ProductModule {}

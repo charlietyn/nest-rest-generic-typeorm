@@ -3,7 +3,7 @@ import 'reflect-metadata';
 import { Controller, Injectable, Inject, Optional } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
-import { GenericRestModule, RestController, RgcCacheService, REST_GENERIC_CONFIG, injectParams } from '@charlietyn/nest-rest-typeorm';
+import { GenericRestModule, RestController, RgcCacheService, REST_GENERIC_CONFIG, injectParams, createCoreRuntime, TypeOrmAdapter } from '@charlietyn/nest-rest-typeorm';
 
 class Entity {}
 assert.ok(getRepositoryToken(Entity));
@@ -16,9 +16,9 @@ Inject(RgcCacheService)(ConfigConsumer, undefined, 1);
 Inject('ABSENT')(ConfigConsumer, undefined, 2);
 Optional()(ConfigConsumer, undefined, 2);
 const service = {
-  list_all: async params => ({ data: [{ id: 1, name: 'consumer' }], selected: params.select }),
-  get_one: async () => ({ data: { id: 1 } }),
-  show: async (_params, id) => ({ id }),
+  runtime: createCoreRuntime({ adapter: new TypeOrmAdapter([]) }),
+  list: async params => ({ data: [{ id: 1, name: 'consumer' }], selected: params.select }),
+  getOne: async () => ({ data: { id: 1 } }),
 };
 class ConsumerController extends RestController { constructor() { super(service); } }
 Controller('items')(ConsumerController);
@@ -36,8 +36,8 @@ try {
   await app.listen(0, '127.0.0.1');
   const response = await fetch(`${await app.getUrl()}/items`);
   assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { data: [{ id: 1, name: 'consumer' }], selected: 'id,name' });
-  const one = await fetch(`${await app.getUrl()}/items/get/one`);
+  assert.deepEqual(await response.json(), { data: [{ id: 1, name: 'consumer' }], selected: ['id', 'name'] });
+  const one = await fetch(`${await app.getUrl()}/items/one`);
   assert.equal(one.status, 200);
   assert.deepEqual(await one.json(), { data: { id: 1 } });
 } finally { await app.close(); }

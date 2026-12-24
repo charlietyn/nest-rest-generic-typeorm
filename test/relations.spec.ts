@@ -1,140 +1,133 @@
 import 'reflect-metadata';
-import {
-  Column,
-  Entity,
-  PrimaryGeneratedColumn,
-  DataSource,
-  Repository,
-} from 'typeorm';
-import { BaseEntity } from '../src/base/base.entity';
-import { BaseService } from '../src/base/base.service';
-import { DEFAULT_CONFIG } from '../src/config/rest-generic.config';
-import {
-  ManyToManyConfig,
-  OneToManyConfig,
-  ResolvedRelationConfig,
-} from '../src/relations/relation-config';
-import { Product } from '../src/example/product.entity';
-import { Category } from '../src/example/category.entity';
+import { Column, DeleteDateColumn, Entity, JoinColumn, JoinTable, ManyToMany, ManyToOne, OneToMany, OneToOne, PrimaryColumn, PrimaryGeneratedColumn } from 'typeorm';
+import type { DataSource, Relation } from 'typeorm';
+import { BaseEntity, BaseService, BelongsToMany, DEFAULT_CONFIG, RelationService, RestModel, SYSTEM_CONTEXT } from '../src';
+import type { Row } from '../src';
+import { openSqlite } from './support/sqlite';
+
+@Entity('authors')
+class Author extends BaseEntity {
+  static override readonly MODEL = 'author';
+  static override readonly RELATIONS = ['books', 'card', 'tags', 'genres'] as const;
+  @PrimaryGeneratedColumn() id!: number;
+  @Column() name!: string;
+  @Column({ select: false, default: 'secret' }) password!: string;
+  @DeleteDateColumn() deleted_at!: Date | null;
+  @OneToMany(() => Book, (book) => book.author) books!: Book[];
+  @OneToOne(() => Card, (card) => card.author) card!: Relation<Card>;
+  @ManyToMany(() => Genre, (genre) => genre.authors) @JoinTable({ name: 'author_genres' }) genres!: Genre[];
+  @BelongsToMany(() => Tag, { through: () => AuthorTag, parentKey: 'author_id', relatedKey: 'tag_id' }) tags!: Tag[];
+}
+
+/** Its foreign key has no property of its own: the database column names it. */
+@Entity('books')
+class Book extends BaseEntity {
+  static override readonly MODEL = 'book';
+  static override readonly RELATIONS = ['author'] as const;
+  @PrimaryGeneratedColumn() id!: number;
+  @Column() title!: string;
+  @ManyToOne(() => Author, (author) => author.books) @JoinColumn({ name: 'author_id' }) author!: Relation<Author>;
+}
+
+@Entity('cards')
+class Card extends BaseEntity {
+  @PrimaryColumn() code!: string;
+  @OneToOne(() => Author, (author) => author.card) @JoinColumn({ name: 'author_id' }) author!: Relation<Author>;
+}
+
+@Entity('genres')
+class Genre extends BaseEntity {
+  static override readonly RELATIONS = ['authors'] as const;
+  @PrimaryGeneratedColumn() id!: number;
+  @Column() name!: string;
+  @ManyToMany(() => Author, (author) => author.genres) authors!: Author[];
+}
 
 @Entity('tags')
 class Tag extends BaseEntity {
-  static readonly MODEL = 'tag';
+  static override readonly MODEL = 'tag';
   @PrimaryGeneratedColumn() id!: number;
   @Column() name!: string;
 }
 
-@Entity('product_tags')
-class ProductTag extends BaseEntity {
-  static readonly MODEL = 'product_tag';
+@Entity('author_tags')
+@RestModel({ hidden: ['internal'] })
+class AuthorTag {
   @PrimaryGeneratedColumn() id!: number;
-  @Column({ type: 'int' }) product_id!: number;
-  @Column({ type: 'int' }) tag_id!: number;
+  @Column() author_id!: number;
+  @Column() tag_id!: number;
   @Column({ type: 'varchar', nullable: true }) note!: string | null;
+  @Column({ default: 'x' }) internal!: string;
 }
 
-class ProductSvc extends BaseService<Product> {}
+class Authors extends BaseService<Author> {}
+class Genres extends BaseService<Genre> {}
 
-const o2m: ResolvedRelationConfig = {
-  _type: 'o2m',
-  relationship: 'products',
-  relatedModel: Product,
-  parentModel: Category,
-  foreignKey: 'category_id',
-  localKey: 'id',
-  mutation: { dataKey: ['products'], deleteRelated: true },
-} as OneToManyConfig & { _type: 'o2m' };
-
-const m2m: ResolvedRelationConfig = {
-  _type: 'm2m',
-  relationship: 'tags',
-  relatedModel: Tag,
-  parentModel: Product,
-  pivotModel: ProductTag,
-  parentKey: 'product_id',
-  relatedKey: 'tag_id',
-  mutation: { dataKey: ['tags'], deleteRelated: false, pivotColumns: ['note'] },
-} as ManyToManyConfig & { _type: 'm2m' };
-
-describe('nest-rest-generic-typeorm · RelationManager', () => {
+describe('relations read from TypeORM metadata', () => {
   let ds: DataSource;
-  let categoryRepo: Repository<Category>;
-  let productRepo: Repository<Product>;
-  // O2M parent is Category, so we drive O2M through a Category-backed service.
-  let categorySvc: BaseService<Category>;
-  let productSvc: ProductSvc;
-  let phonesId: number;
-  let iphoneId: number;
+  let authors: Authors;
+  let relations: RelationService;
 
-  beforeAll(async () => {
-    ds = new DataSource({
-      type: 'sqlite',
-      database: ':memory:',
-      entities: [Product, Category, Tag, ProductTag],
-      synchronize: true,
-    });
-    await ds.initialize();
-    categoryRepo = ds.getRepository(Category);
-    productRepo = ds.getRepository(Product);
-    categorySvc = new (class extends BaseService<Category> {})(categoryRepo, DEFAULT_CONFIG);
-    productSvc = new ProductSvc(productRepo, DEFAULT_CONFIG);
-
-    const phones = await categoryRepo.save(categoryRepo.create({ name: 'Phones', parent_id: null }));
-    phonesId = phones.id;
-    const iphone = await productRepo.save(productRepo.create({ name: 'iPhone', price: 999, status: 'active', category_id: phones.id }));
-    iphoneId = iphone.id;
+  beforeEach(async () => {
+    ds = await openSqlite([Author, Book, Card, Genre, Tag, AuthorTag]);
+    authors = new Authors(ds.getRepository(Author), DEFAULT_CONFIG);
+    relations = new RelationService(authors, { books: {}, tags: { pivotColumns: ['note'] }, genres: {} });
+    await ds.getRepository(Author).save([{ name: 'Ada' }, { name: 'Bob' }]);
     await ds.getRepository(Tag).save([{ name: 'new' }, { name: 'sale' }, { name: 'hot' }]);
+    await ds.getRepository(Genre).save([{ name: 'novel', authors: [{ id: 1 }, { id: 2 }] }, { name: 'poetry', authors: [{ id: 1 }] }]);
+    await ds.getRepository(Card).save({ code: 'A-1', author: { id: 1 } });
+  });
+  afterEach(() => ds.destroy());
+
+  it('describes keys, hidden columns and every kind of relation', () => {
+    const { model } = authors;
+    expect(model).toMatchObject({ modelKey: 'author', primaryKey: 'id', softDeleteColumn: 'deleted_at' });
+    expect(model.hidden).toContain('password');
+    const shape = Object.fromEntries(Object.values(model.relations).map(({ name, kind, localKey, foreignKey }) => [name, [kind, localKey, foreignKey]]));
+    expect(shape).toEqual({
+      books: ['hasMany', 'id', 'author_id'],
+      card: ['hasOne', 'id', 'author_id'],
+      genres: ['belongsToMany', 'id', 'id'],
+      tags: ['belongsToMany', 'id', 'id'],
+    });
+    expect(model.relations['tags']?.pivot).toMatchObject({ table: 'author_tags', columns: ['note'] });
   });
 
-  afterAll(async () => ds.destroy());
-
-  it('O2M: lists related rows scoped to the parent', async () => {
-    const res = (await categorySvc.listRelation(o2m, phonesId, {})) as { data: Product[] };
-    expect(res.data).toHaveLength(1);
-    expect(res.data[0].name).toBe('iPhone');
+  it('creates and lists the children of one parent', async () => {
+    await relations.create('books', 1, { title: 'One' }, false, SYSTEM_CONTEXT);
+    await relations.create('books', 2, { title: 'Two' }, false, SYSTEM_CONTEXT);
+    const { data } = (await authors.list({ relations: ['books', 'card'], orderby: [{ id: 'asc' }] })) as { data: Row[] };
+    expect(data).toMatchObject([
+      { name: 'Ada', books: [{ title: 'One', author_id: 1 }], card: { code: 'A-1' } },
+      { name: 'Bob', books: [{ title: 'Two' }], card: null },
+    ]);
   });
 
-  it('O2M: creates a related row with the FK set automatically', async () => {
-    const res = await categorySvc.createRelation(o2m, phonesId, { name: 'Pixel', price: 799 }, false);
-    expect(res.success).toBe(true);
-    const list = (await categorySvc.listRelation(o2m, phonesId, {})) as { data: Product[] };
-    expect(list.data.map((p) => p.name).sort()).toEqual(['Pixel', 'iPhone']);
-    expect(list.data.every((p) => p.category_id === phonesId)).toBe(true);
+  it('works on a plain @ManyToMany from both sides', async () => {
+    const { data } = (await authors.list({ relations: ['genres'], orderby: [{ id: 'asc' }] })) as { data: Row[] };
+    expect(data).toMatchObject([{ genres: [{ name: 'novel' }, { name: 'poetry' }] }, { genres: [{ name: 'novel' }] }]);
+    const genres = new Genres(ds.getRepository(Genre), DEFAULT_CONFIG);
+    expect(await genres.list({ oper: { authors: { and: ['name|=|Bob'] } } })).toMatchObject({ data: [{ name: 'novel' }] });
+    expect(await relations.attach('genres', 2, [2], 'sync', SYSTEM_CONTEXT)).toEqual({ attached: [2], detached: [1], updated: [] });
   });
 
-  it('O2M: bulk create + filtered list via oper', async () => {
-    await categorySvc.createRelation(o2m, phonesId, [{ name: 'Cheap', price: 10 }, { name: 'Mid', price: 300 }], true);
-    const res = (await categorySvc.listRelation(o2m, phonesId, { oper: { and: ['price|>=|300'] } })) as { data: Product[] };
-    expect(res.data.map((p) => p.name).sort()).toEqual(['Mid', 'Pixel', 'iPhone']);
+  it('attaches, syncs and detaches with declared pivot attributes only', async () => {
+    const links = () => ds.getRepository(AuthorTag).find({ order: { tag_id: 'ASC' } });
+    await relations.attach('tags', 1, { tag_id: 1, note: 'keep', internal: 'mine', nope: 1 }, 'single', SYSTEM_CONTEXT);
+    await relations.attach('tags', 1, [{ tag_id: 2, note: 'b' }, 3], 'bulk', SYSTEM_CONTEXT);
+    expect(await links()).toMatchObject([{ note: 'keep', internal: 'x' }, { note: 'b' }, { note: null }]);
+    expect(await relations.attach('tags', 1, [1, 2], 'sync', SYSTEM_CONTEXT)).toEqual({ attached: [], detached: [3], updated: [] });
+    const { data } = (await authors.list({ relations: ['tags'], attr: { id: 1 } })) as { data: Row[] };
+    expect(data[0]?.['tags']).toMatchObject([{ id: 1, pivot: { author_id: 1, tag_id: 1, note: 'keep' } }, { id: 2 }]);
+    expect(JSON.stringify(data)).not.toMatch(/internal|secret/);
+    expect(await ds.getRepository(Tag).count()).toBe(3);
   });
 
-  it('M2M: attach (single + bulk) with pivot whitelist, then list', async () => {
-    await productSvc.attachRelation(m2m, iphoneId, { tag_id: 1, note: 'keep', dropme: 'x' }, 'attach');
-    await productSvc.attachRelation(m2m, iphoneId, [{ tag_id: 2 }, { tag_id: 3 }], 'bulk_attach');
-    const res = (await productSvc.listRelation(m2m, iphoneId, {})) as { data: Tag[] };
-    expect(res.data.map((t) => t.id).sort()).toEqual([1, 2, 3]);
-    const pivotRepo = ds.getRepository(ProductTag);
-    const pivot = await pivotRepo.findOne({ where: { product_id: iphoneId, tag_id: 1 } });
-    expect(pivot?.note).toBe('keep');
-    expect((pivot as unknown as Record<string, unknown>).dropme).toBeUndefined();
-  });
-
-  it('M2M: sync replaces the set', async () => {
-    await productSvc.attachRelation(m2m, iphoneId, [1, 2], 'sync');
-    const res = (await productSvc.listRelation(m2m, iphoneId, {})) as { data: Tag[] };
-    expect(res.data.map((t) => t.id).sort()).toEqual([1, 2]);
-  });
-
-  it('M2M: detach removes the pivot but not the related row', async () => {
-    await productSvc.detachRelation(m2m, iphoneId, 1, [], false);
-    const res = (await productSvc.listRelation(m2m, iphoneId, {})) as { data: Tag[] };
-    expect(res.data.map((t) => t.id)).toEqual([2]);
-    const tag = await ds.getRepository(Tag).findOne({ where: { id: 1 } });
-    expect(tag).not.toBeNull();
-  });
-
-  it('actionValidate returns success by default', async () => {
-    const res = await productSvc.actionValidate('create', { name: 'x' });
-    expect(res.success).toBe(true);
+  it('soft deletes, and leaves trashed rows out of relations', async () => {
+    await authors.destroy(2);
+    expect(await ds.getRepository(Author).findOne({ where: { id: 2 }, withDeleted: true })).toMatchObject({ name: 'Bob' });
+    const genres = new Genres(ds.getRepository(Genre), DEFAULT_CONFIG);
+    expect(await genres.list({ relations: ['authors'], attr: { id: 1 } })).toMatchObject({ data: [{ authors: [{ name: 'Ada' }] }] });
+    expect(await authors.restore(2)).toMatchObject({ success: true });
   });
 });
