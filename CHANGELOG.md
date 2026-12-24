@@ -1,7 +1,12 @@
 # Changelog
 
-Este archivo registra cambios reales. La versión de `package.json` es `2.0.0-rc.1`;
+Este archivo registra cambios reales. La versión de `package.json` es `2.0.0-rc.2`;
 no se ha publicado ninguna versión durante la preparación del paquete.
+
+## 2.0.0-rc.2 (sin publicar)
+
+- Una ruta que no existe responde 404, y no 405, aunque la aplicación monte un middleware en todas las rutas
+  (`*`) con un método. Las rutas que existen con otros verbos siguen respondiendo 405.
 
 ## 2.0.0-rc.1 (sin publicar)
 

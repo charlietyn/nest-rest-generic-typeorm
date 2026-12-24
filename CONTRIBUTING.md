@@ -40,7 +40,7 @@ no se publican. Todo contrato público pasa por `src/index.ts`; no añadas subru
 
 ## Versionado y release
 
-La versión actual es `2.0.0-rc.1`. El nuevo nombre scoped no implica que esa
+La versión actual es `2.0.0-rc.2`. El nuevo nombre scoped no implica que esa
 versión se haya publicado. `release` sin argumento publica la versión actual; con
 `patch`, `minor` o `major` calcula el incremento SemVer desde `package.json`.
 

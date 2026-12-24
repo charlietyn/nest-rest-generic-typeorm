@@ -1,6 +1,6 @@
 {
   "name": "@charlietyn/nest-rest-typeorm",
-  "version": "2.0.0-rc.1",
+  "version": "2.0.0-rc.2",
   "description": "Reusable NestJS 11/12 REST CRUD services and controllers for TypeORM, with filtering, pagination, relations, hierarchy and caching.",
   "author": "Charlietyn",
   "license": "MIT",
