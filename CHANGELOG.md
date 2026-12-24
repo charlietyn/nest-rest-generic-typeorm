@@ -5,6 +5,26 @@ no se ha publicado ninguna versión durante la preparación del paquete.
 
 ## Unreleased
 
+### Cambios incompatibles
+
+La biblioteca responde ahora como `rest-generic-class` de Laravel. La tabla de equivalencias está en
+README.md, sección «Migración desde la versión anterior».
+
+- El núcleo compartido (`src/core`) y un adaptador TypeORM sustituyen a `TypeormQueryTranslator`,
+  `RelationManager`, `HierarchyEngine`, `DatabaseErrorParser`, `ExportService` y `field-access`.
+- Cambian rutas (`/one`, `/bulk-update`, `/delete-by-id`, `/export-excel`, `/export-pdf`), estados y errores.
+- `BaseService`: `list`, `getOne`, `show(id, params)`, `update(id, datos)`; se retiran `list_all` y sus alias.
+- `oneToManyConfig` y `manyToManyConfig` pasan a la opción `relations` del controlador.
+- `FIELDS_BY_ROLE` solo actúa con `fieldWriteMode`.
+- Las claves e identificadores de tipo incorrecto se rechazan en lugar de convertirse.
+
+### Añadido
+
+- Varias conexiones con relaciones, filtros y transacciones entre ellas; `@CrossConnectionRelation`.
+- `@BelongsToMany` para tablas pivote con atributos; claves compuestas; agregados; borrado suave y restauración.
+- `GenericRestModule.forRootAsync`, `RestExceptionFilter`, `useLaravelBodies`, `HIDDEN`, `AGGREGATES`.
+- Probado sobre PostgreSQL, MySQL, SQL Server y SQLite. MongoDB se rechaza con un error claro.
+
 ### Distribución
 
 - Nombre público `@charlietyn/nest-rest-typeorm`.

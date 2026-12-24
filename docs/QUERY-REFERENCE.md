@@ -5,15 +5,19 @@ See README.md for installation, compatibility and security limits.
 You now have:
 
 ```
-GET    /products                 → list (filter/sort/paginate/relations/hierarchy)
-GET    /products/get/one         → first matching record
-GET    /products/:id             → single record (relations/select)
-POST   /products                 → create (single, or bulk via {product:[...]})
-PUT    /products/:id             → update
-PUT    /products/update/multiple → bulk update
-DELETE /products/:id             → delete
-DELETE /products/delete/by-id    → delete many ({ids:[...]})
-GET    /products/export/data     → export payload (data + columns)
+GET    /products                   → list (filter, sort, paginate, relations, hierarchy)
+GET    /products/one               → first matching record
+GET    /products/:id               → single record (relations, select)
+POST   /products                   → create (one, or many via {"product":[...]})
+POST   /products/validate          → check a payload without writing
+PUT    /products/:id               → update (PATCH too)
+POST   /products/bulk-update       → bulk update
+DELETE /products/:id               → delete
+DELETE /products/delete-by-id      → delete many
+POST   /products/:id/restore       → restore a soft-deleted record (POST /products/restore for many)
+DELETE /products/:id/force-delete  → delete for good (DELETE /products/force-delete for many)
+GET    /products/export-excel      → xlsx
+GET    /products/export-pdf        → pdf
 ```
 
 ---
@@ -38,7 +42,7 @@ Conditions are strings `"field|operator|value"` grouped by `and` / `or` blocks. 
 ?oper={"category":{"and":["name|=|Phones"]}}&relations=["category"]
 
 // nested relation path
-?oper={"user.roles":{"and":["name|=|admin"]}}
+?oper={"user":{"roles":{"and":["name|=|admin"]}}}
 ```
 
 **Operators:** `=`, `!=`, `<`, `>`, `<=`, `>=`, `like`, `not like`, `ilike`, `not ilike`,
@@ -98,9 +102,9 @@ GenericRestModule.forRoot({
 });
 ```
 
-- `?cache=false` disables caching for one request.
-- `?cache_ttl=300` overrides TTL for one request.
-- Every successful write bumps the model's cache version (and any `CACHE_INVALIDATES`).
+- `cache: false` and `cache_ttl: 300` in the params of `list()`, `getOne()` or `show()` change one call. Only
+  application code can set them: they are not read from the request.
+- Every successful write bumps the model's cache version (and any `CACHE_INVALIDATES`) once its transaction commits.
 
 ### Redis (store-agnostic, like Laravel's `Cache::store()`)
 
@@ -138,7 +142,7 @@ const cacheStore = await createRedisRgcStore();
 export class AppModule {}
 ```
 
-Any object implementing `RgcCacheStore` (`get/set/del`, sync **or** async) is
+Any object implementing `RgcCacheStore` (`get/set`, sync **or** async) is
 accepted, so you can also wrap a raw `ioredis` client directly:
 
 ```typescript
@@ -147,7 +151,6 @@ const redis = new Redis();
 const cacheStore = {
   get: async (k) => { const v = await redis.get(k); return v ? JSON.parse(v) : undefined; },
   set: async (k, val, ttl) => { ttl ? await redis.set(k, JSON.stringify(val), 'EX', ttl) : await redis.set(k, JSON.stringify(val)); },
-  del: async (k) => { await redis.del(k); },
 };
 ```
 
@@ -161,7 +164,7 @@ const cacheStore = {
     maxDepth: 5,            // max nesting for oper/orderby
     maxConditions: 100,     // max leaf conditions per request
     strictRelations: true,  // require RELATIONS whitelist
-    allowedOperators: [...],
+    rejectInvalidJson: true,
   },
   cache: {
     enabled: false,
@@ -169,7 +172,7 @@ const cacheStore = {
     ttlByMethod: { list_all: 60, get_one: 30 },
     cacheableMethods: ['list_all', 'get_one'],
     varyHeaders: ['Accept-Language', 'X-Tenant-Id'],
-    prefix: 'rgc:v1',
+    prefix: 'rgc:v2',
   },
 }
 ```
@@ -185,23 +188,21 @@ install them only if you use the export endpoints:
 npm install exceljs pdfkit
 ```
 
-Inherited endpoints return a downloadable `StreamableFile`:
+Inherited endpoints return a downloadable file:
 
 ```
-GET /products/export/excel?select=["id","name","price"]&oper={"and":["price|>=|50"]}
-GET /products/export/pdf?orderby=[{"price":"desc"}]
-GET /products/export/data        # raw { data, columns } JSON (no extra deps)
+GET /products/export-excel?select=["id","name","price"]&oper={"and":["price|>=|50"]}
+GET /products/export-pdf?orderby=[{"price":"desc"}]
 ```
 
-Programmatic use:
+Override `exportData(params)` in a service to change the rows or the columns. From code:
 
 ```typescript
-const { buffer, filename, mimeType } = await productService.exportExcel({ select: ['id', 'name'] });
-const pdf = await productService.exportPdf({ oper: { and: ['price|>=|100'] } }, { title: 'Premium products' });
+const table = await productService.exportTable({ select: ['id', 'name'] });
+const file = await productService.runtime.exporter.xlsx(table);
 ```
 
-Columns come from `?columns=` → `?select=` → the entity's columns (in that order),
-and support dotted relation paths (e.g. `category.name`).
+Columns come from `?columns=` → `?select=` → the entity's visible columns, in that order.
 
 ## 🔐 Role-based access & field restriction
 
@@ -222,8 +223,8 @@ export class ProductController extends RestController<Product> {
 ```
 
 **Field-level write restriction** — declare which roles may write which fields on
-the entity. Fields the current user can't write are **silently stripped** from
-`POST`/`PUT` bodies (single or bulk) before persistence:
+the entity, and set `fieldWriteMode` in `GenericRestModule.forRoot`: `silent` drops the fields the
+current user can't write, `strict` answers 403. It is `off` by default. It covers single and bulk bodies:
 
 ```typescript
 @Entity('products')
@@ -237,5 +238,4 @@ export class Product extends BaseEntity {
 ```
 
 Roles are read from `request.user` as `roles: string[]`, `roles: [{name}]`,
-`role: 'x'` or `role: {name}`. Helpers `getDeniedFieldsForUser`,
-`extractUserRoles` and `stripDeniedFields` are exported for custom flows.
+`role: 'x'` or `role: {name}`. Pass a `fieldAuthorizer` to `forRoot` for other rules.

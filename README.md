@@ -2,10 +2,13 @@
 
 Biblioteca reutilizable de CRUD REST para **NestJS 11/12 y TypeORM**. Proporciona
 entidades base, servicios y controladores heredables sin abrir conexiones ni arrancar
-servidores al importarse. Conserva el contrato de consultas del port de `rest-generic-class`.
+servidores al importarse. Responde como la biblioteca Laravel
+`rest-generic-class`: mismas rutas, parámetros, estados HTTP y formas JSON.
 
 ## Características
 
+- PostgreSQL, MySQL y SQL Server; SQLite para pruebas. MongoDB no está soportado.
+- Varias conexiones: relaciones, filtros y escrituras entre bases de datos distintas.
 - Filtros AND/OR y de relaciones, selección de columnas y ordenación.
 - Relaciones permitidas por `RELATIONS`, paginación por offset/cursor y jerarquías.
 - CRUD individual y por lotes; relaciones uno-a-muchos y muchos-a-muchos.
@@ -116,16 +119,26 @@ sus decoradores `@Optional()` en subclases: NestJS 12 no hereda esos marcadores.
 
 ```typescript
 await productService.create({ name: 'Libro', price: 20 });
-await productService.listAll({
+await productService.list({
   oper: { and: ['price|>=|10', 'price|<=|50'] },
   orderby: [{ price: 'asc' }], pagination: { page: 1, pageSize: 20 },
 });
-await productService.update({ price: 25 }, 1);
-await productService.show({}, 1);
+await productService.update(1, { price: 25 });
+await productService.show(1);
 ```
 
-El controlador ofrece GET/POST en `/products`, GET en `/products/get/one`, GET/PUT/DELETE
-en `/products/:id`, PUT en `/products/update/multiple` y DELETE en `/products/delete/by-id`.
+Prepara la aplicación en `main.ts`:
+
+```typescript
+const app = await NestFactory.create(AppModule);
+useLaravelBodies(app);                          // JSON malformado: 406, como Laravel
+app.useGlobalFilters(new RestExceptionFilter()); // errores sin SQL ni detalles del driver
+await app.listen(3000);
+```
+
+El controlador ofrece, bajo `/products`: GET y POST; GET `/one`, `/export-excel`, `/export-pdf`;
+POST `/validate`, `/bulk-update`, `/restore`; DELETE `/delete-by-id`, `/force-delete`; y GET, PUT,
+PATCH, DELETE `/:id`, más POST `/:id/restore` y DELETE `/:id/force-delete`.
 Los parámetros complejos de query se envían como JSON codificado para la URL.
 Más ejemplos: [referencia de consultas](docs/QUERY-REFERENCE.md) y `src/example`.
 
@@ -146,52 +159,110 @@ El store predeterminado vive en memoria, local a cada proceso. Para compartir ca
 pasa `cacheStore: new CacheManagerStore(cacheManager)` o un `RgcCacheStore` propio.
 La aplicación configura e inyecta ese backend.
 
-Las entidades pueden declarar `MODEL`, `RELATIONS`, `HIERARCHY_FIELD_ID`, `CACHE_INVALIDATES`,
-`FIELD_KEY_UPDATE` y `FIELDS_BY_ROLE`. Los controladores habilitan relaciones de escritura
-mediante `oneToManyConfig` / `manyToManyConfig`.
+Las entidades pueden declarar `MODEL`, `RELATIONS`, `HIDDEN`, `AGGREGATES`, `HIERARCHY_FIELD_ID`,
+`CACHE_INVALIDATES`, `FIELD_KEY_UPDATE` y `FIELDS_BY_ROLE`, o las mismas opciones con `@RestModel`,
+que tiene preferencia. `FIELDS_BY_ROLE` solo actúa si `fieldWriteMode` es `silent` o `strict`.
+
+`forRoot()` y `forRootAsync()` aceptan también `validator`, `authorization`, `relationAuthorizer`,
+`fieldAuthorizer`, `requestContext`, `fieldWriteMode`, `exporter`, `instrumentation` y `userModel`.
+
+### Relaciones
+
+`RELATIONS` limita lo que un cliente puede cargar, filtrar u ordenar. Las rutas
+`/:parent_id/:relation` se abren una a una en el controlador:
+
+```typescript
+super(service, { relations: { reviews: {}, tags: { writes: 'links', pivotColumns: ['position'] } } });
+```
+
+Las relaciones se leen de los metadatos de TypeORM. Una tabla pivote con atributos necesita su
+propia entidad, porque `@ManyToMany` no los admite:
+
+```typescript
+@BelongsToMany(() => Tag, { through: () => ProductTag, parentKey: 'product_id', relatedKey: 'tag_id' })
+tags!: Tag[];
+```
+
+### Varias conexiones
+
+El módulo encuentra todos los `DataSource` de la aplicación. Cada modelo usa el que declara su
+entidad; si lo declaran varios, elige con `@RestModel({ connection: 'nombre' })`. Una relación con
+otra base de datos se declara así y se carga por lotes, sin una consulta por fila:
+
+```typescript
+@CrossConnectionRelation({ kind: 'hasMany', target: () => Note, localKey: 'id', foreignKey: 'owner_id' })
+notes!: Note[];
+```
+
+### Validación
+
+`validator` recibe `{ model, scenario, payload, parent }` antes de cada escritura. **Un cuerpo con una
+lista llega como `bulk_create`, aunque el cliente no lo pida**: rechaza los escenarios sin reglas o
+aplica las de `create` a cada elemento.
 
 ## API pública
 
 Importa siempre desde `@charlietyn/nest-rest-typeorm`; las subrutas internas están cerradas.
 
-| Área | Exportaciones |
+| Área | Exportaciones principales |
 |---|---|
-| Base | BaseEntity, BaseService, RestController, EntityClass, getStatic, getDeclaredRelations |
-| Configuración | GenericRestModule, GenericRestModuleOptions, REST_GENERIC_CONFIG, RGC_CACHE_STORE, DEFAULT_CONFIG, DEFAULT_ALLOWED_OPERATORS, mergeConfig, RestGenericConfigInput, RestGenericConfig, FilteringConfig, CacheConfig |
-| Consultas | TypeormQueryTranslator, parseConditionString, decodeValue, toBetweenArray, maybeJson, parseRelationWithFields, normalizeRelations, ParsedCondition, ParsedRelation |
-| Contratos | FilterParams, OrderByEntry, LogicalOperator, OperNode, OperCondition, PaginationParams, HierarchyConfig, HierarchyFilterMode, DataResult, PaginatedResult, CursorPaginatedResult, WriteResult, ValidationErrors |
-| Caché | RgcCacheService, RgcCacheStore, InMemoryCacheStore, CacheManagerStore, CacheManagerLike, CacheContext |
-| Relaciones | RelationManager, OneToManyConfig, ManyToManyConfig, OneToManyConfigMap, ManyToManyConfigMap, RelationMutationConfig, ResolvedRelationConfig, RelationType, ModelClass, isManyToMany |
-| Escenarios | registerDataSource, findDataSourceFor, resolveDataSource, resolveRepository, injectParams, isBulkScenario, resolveRelationConfig, extractMutationData, Scenario, RelationName, SCENARIO_PARAM, RELATION_PARAM |
-| Jerarquías/exportación | HierarchyEngine, ExportService, ExportFile, ExportOptions |
-| Seguridad/errores | Roles, RolesGuard, ROLES_KEY, getDeniedFieldsForUser, extractUserRoles, isSuperuser, stripDeniedFields, RoleAwareUser, DatabaseErrorParser, ParsedDbError |
+| Base | BaseEntity, BaseService, RestController, ExportData |
+| Módulo y configuración | GenericRestModule, REST_GENERIC_CONFIG, RGC_CACHE_STORE, RGC_RUNTIME, DEFAULT_CONFIG, mergeConfig, RestGenericConfig, RestGenericConfigInput |
+| Modelos | RestModel, CrossConnectionRelation, BelongsToMany |
+| Caché | RgcCacheService, RgcCacheStore, InMemoryCacheStore, CacheManagerStore |
+| HTTP | RestExceptionFilter, useLaravelBodies, injectParams, Roles, RolesGuard, REST_ENDPOINTS |
+| Adaptador | TypeOrmAdapter, TypeOrmConnections, connectionName |
+| Núcleo | ResourceService, RelationService, createCoreRuntime, RequestValidator, DatabaseRules, FilterParams, SYSTEM_CONTEXT y el resto de `src/core` |
 
 Firmas completas: [src/index.ts](src/index.ts).
 
 ## Errores y límites
 
-Los errores de consulta son excepciones HTTP de Nest. `show()` lanza 404 si falta la fila.
-`DatabaseErrorParser` traduce códigos PostgreSQL/MySQL a 400, 409, 422 o 500; revisa los
-detalles del driver antes de exponerlos en producción.
+Los errores de consulta son excepciones HTTP de Nest; `show()` responde 404 si falta la fila.
+`RestExceptionFilter` traduce los errores de la base de datos a 409 o 422 sin mostrar SQL.
 
 `exceljs`/`pdfkit` se cargan al exportar; si faltan, el error explica qué instalar y el
-CRUD sigue disponible. Los handlers genéricos no validan DTOs automáticamente. Configura
-DTOs/pipes propios y, si los necesitas, instala `class-validator`/`class-transformer`.
-`actionValidate()` devuelve éxito por defecto y debe sobrescribirse para reglas propias.
+CRUD sigue disponible. Sin `validator` no se validan reglas, solo tipos de columna.
 
-No hay transacciones distribuidas entre conexiones. El registro de DataSources se
-rellena al crear servicios o mediante `registerDataSource`; si varias conexiones tienen
-la misma entidad puede ganar la primera registrada e inicializada. Evita esa ambigüedad.
-Los incrementos de caché no son atómicos entre procesos. Los dialectos PostgreSQL/MySQL
-requieren pruebas propias; la suite de regresión usa SQLite.
+- Las escrituras de una petición van en una transacción por conexión. No hay transacciones
+  distribuidas: si falla el commit de la segunda conexión, la primera ya está confirmada.
+- Declara en la entidad los valores por defecto de la base de datos si usas SQLite: TypeORM escribe
+  `NULL` en las columnas que faltan.
+- MySQL y SQL Server ordenan los `NULL` primero al ascender, PostgreSQL al final; `like` distingue
+  mayúsculas según la colación. SQL Server rechaza `regexp` con 400.
+- `mongodb` se rechaza al registrar la conexión: el driver de TypeORM no ofrece el QueryBuilder que
+  usa el adaptador.
+- Los incrementos de caché no son atómicos entre procesos.
+
+## Migración desde la versión anterior
+
+| Antes | Ahora |
+|---|---|
+| `list_all` / `listAll`, `get_one` | `list(params, contexto?)`, `getOne(params, contexto?)` |
+| `update(datos, id)`, `show(params, id)` | `update(id, datos)`, `show(id, params)` |
+| `oneToManyConfig`, `manyToManyConfig` | Opción `relations` del controlador; las claves salen de TypeORM |
+| `RelationManager` | `RelationService` |
+| `TypeormQueryTranslator`, `HierarchyEngine`, `DatabaseErrorParser`, `ExportService` | Núcleo y `TypeOrmAdapter`; ya no se usan directamente |
+| `registerDataSource` | Lo hace el módulo |
+| GET `/get/one` | GET `/one` |
+| PUT `/update/multiple` | POST `/bulk-update` |
+| DELETE `/delete/by-id` | DELETE `/delete-by-id` |
+| GET `/export/data` | GET `/export-excel`, `/export-pdf` |
+| `actionValidate()` | `validator` del módulo |
+| `FIELDS_BY_ROLE` siempre activo | Activa `fieldWriteMode: 'silent'` o `'strict'` |
+
+Un controlador que conserve `oneToManyConfig` no compila, para que sus rutas no desaparezcan en
+silencio. Quien sobrescribía `list_all` para acotar resultados debe sobrescribir `list`.
+
 Consulta [SECURITY.md](SECURITY.md) para límites de autorización y dependencias.
 
 ## Build y pruebas
 
 ```sh
 npm ci
-npm run check          # ESLint y tipos de código, ejemplos y tests
-npm test               # SQLite, Nest DI y release simulado
+npm run check          # hash del núcleo, ESLint y tipos de código, ejemplos y tests
+npm test               # biblioteca, núcleo, adaptador sobre SQLite y release simulado
+RGC_TEST_DB=postgres npm run test:contract   # también mysql y mssql, en servidores desechables
 npm run build          # limpia dist y genera JS + .d.ts con tsc
 npm run package:check  # inspección de npm pack --dry-run
 npm run test:package   # instalación aislada, CJS/ESM, tipos y HTTP

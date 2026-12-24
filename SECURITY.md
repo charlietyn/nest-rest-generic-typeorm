@@ -10,17 +10,16 @@ de publicar. No incluyas `.env`, `.npmrc`, claves ni credenciales en cambios o t
 
 Mantén autenticación y autorización en la aplicación consumidora. `RolesGuard` lee
 `request.user` y no autentica credenciales. `FIELDS_BY_ROLE` restringe determinados
-campos de escritura, no filtra campos de lectura ni impone aislamiento entre tenants.
+campos de escritura (con `fieldWriteMode`), no filtra campos de lectura ni impone aislamiento entre tenants.
 Los endpoints de relaciones requieren sus propias reglas de autorización.
 
-No hay validación automática de DTOs en los handlers genéricos. Configura DTOs concretos,
-pipes y/o handlers especializados. `actionValidate()` devuelve éxito por defecto y debe
-sobrescribirse para reglas de negocio. No expongas modelos completos sin revisar columnas,
-relaciones, permisos y límites de consulta/exportación.
+No hay reglas de validación automáticas: pasa un `validator` a `GenericRestModule`. Un cuerpo con una
+lista llega con el escenario `bulk_create`; recházalo o aplica las reglas de `create` a cada elemento.
+No expongas modelos completos sin revisar columnas (`HIDDEN`), relaciones, permisos y límites.
 
-Las respuestas de `DatabaseErrorParser` pueden incluir detalles del driver. En producción
-usa un filtro de excepciones que suprima esos detalles. `strictRelations` es una lista
-permitida de relaciones, no un control completo de autorización de filas o columnas.
+`RestExceptionFilter` responde sin SQL ni detalles del driver: regístralo en la aplicación.
+`strictRelations` es una lista permitida de relaciones, no un control completo de autorización de
+filas; para eso usa `authorization` y `relationAuthorizer`.
 
 ## Dependencias
 
