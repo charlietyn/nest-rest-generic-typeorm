@@ -74,6 +74,7 @@ export async function openCatalog(dialect = testDialect(), suffix = '', logger?:
 /** `schema.sql` is written for PostgreSQL; the other engines get the same tables and constraint names. */
 function schema(connection: ConnectionName, dialect: TestDialect): string[] {
   const section = readFileSync(join(__dirname, 'schema.sql'), 'utf8')
+    .replace(/\r\n/g, '\n') // a Windows checkout
     .split(/^-- @connection /m)
     .find((part) => part.startsWith(`${connection}\n`));
   const statements = (section ?? '')
