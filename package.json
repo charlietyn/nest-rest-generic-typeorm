@@ -65,13 +65,13 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.39.0",
-    "@nestjs/common": "^12.2.0",
-    "@nestjs/core": "^12.2.0",
-    "@nestjs/platform-express": "^12.2.0",
-    "@nestjs/testing": "^12.2.0",
-    "@nestjs/typeorm": "^12.0.2",
+    "@nestjs/common": "^12.7.6",
+    "@nestjs/core": "^12.7.6",
+    "@nestjs/platform-express": "^12.7.6",
+    "@nestjs/testing": "^12.7.6",
+    "@nestjs/typeorm": "^12.0.4",
     "@types/jest": "^30.0.0",
-    "@types/node": "^22.0.0",
+    "@types/node": "^22.20.8",
     "@types/pg": "^8.23.1",
     "class-transformer": "^0.5.1",
     "class-validator": "^0.14.0",
@@ -86,12 +86,12 @@
     "pg": "^8.23.1",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.0",
-    "semver": "^7.7.3",
+    "semver": "^7.8.6",
     "sqlite3": "^6.0.1",
-    "ts-jest": "^29.4.15",
+    "ts-jest": "^29.4.16",
     "typeorm": "^0.3.31",
     "typescript": "^5.9.3",
-    "typescript-eslint": "^8.0.0"
+    "typescript-eslint": "^8.77.0"
   },
   "jest": {
     "moduleFileExtensions": [
