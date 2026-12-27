@@ -1,7 +1,11 @@
 # Changelog
 
-Este archivo registra cambios reales. La versión de `package.json` es `2.0.0-rc.2`;
-no se ha publicado ninguna versión durante la preparación del paquete.
+Este archivo registra cambios reales.
+
+## 2.0.0
+
+Primera versión estable del contrato 2.x. Respecto a la 1.x, reúne los cambios de las dos candidatas de abajo,
+que no se publicaron en npm.
 
 ## 2.0.0-rc.2 (sin publicar)
 
