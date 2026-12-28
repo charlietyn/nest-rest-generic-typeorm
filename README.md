@@ -16,6 +16,52 @@ servidores al importarse. Responde como la biblioteca Laravel
 - Roles, restricciones de escritura por campo y traducción de errores de BD.
 - Exportación Excel/PDF opcional con `exceljs` y `pdfkit`.
 
+## Cómo funciona
+
+El núcleo decide qué leer o escribir; el adaptador convierte cada plan en SQL con TypeORM. Las relaciones se
+cargan por lotes, nunca una consulta por fila.
+
+```mermaid
+flowchart LR
+    C["Cliente HTTP"] --> RC["Tu controlador<br/>extends RestController"]
+    RC --> CORE
+    subgraph CORE["src/core · el contrato"]
+        RS["ResourceService<br/>RelationService"]
+    end
+    CORE -- "planes" --> AD["TypeOrmAdapter<br/>src/adapter"]
+    AD --> ORM["TypeORM"] --> DB[("PostgreSQL<br/>MySQL<br/>SQL Server")]
+    DB -. "filas" .-> CORE
+
+    classDef own fill:#d1fae5,stroke:#059669,color:#064e3b
+    classDef lib fill:#e0e7ff,stroke:#4f46e5,color:#1e1b4b
+    class RC own
+    class RS,AD lib
+```
+
+Una escritura y sus relaciones comparten transacción, y la caché se invalida después del commit:
+
+```mermaid
+sequenceDiagram
+    participant C as Cliente
+    participant K as Núcleo
+    participant A as Adaptador
+    participant D as Base de datos
+    C->>K: POST /products
+    K->>K: valida y descarta columnas no permitidas
+    K->>A: plan de la escritura
+    A->>D: BEGIN
+    A->>D: INSERT
+    A->>D: enlaces de las relaciones
+    A->>D: COMMIT
+    A-->>K: fila guardada
+    K->>K: invalida la caché
+    K-->>C: 200 · JSON
+```
+
+`src/core` se escribe en este repositorio y se copia, idéntico, en
+[nest-rest-generic-mikroorm](https://github.com/charlietyn/nest-rest-generic-mikroorm) y
+[nest-rest-generic-sequelize](https://github.com/charlietyn/nest-rest-generic-sequelize).
+
 ## Compatibilidad
 
 | Componente | Requisito |
@@ -35,8 +81,6 @@ NestJS 9/10 y Node.js 20 quedan fuera del contrato de este paquete scoped.
 
 ## Instalación
 
-Una vez publicada la versión:
-
 ```sh
 npm install @charlietyn/nest-rest-typeorm @nestjs/common@12 @nestjs/core@12 @nestjs/typeorm@12 typeorm@^0.3.31 reflect-metadata rxjs
 # Con NestJS 11, usa @11 para los tres paquetes @nestjs anteriores.
@@ -44,8 +88,8 @@ npm install @charlietyn/nest-rest-typeorm @nestjs/common@12 @nestjs/core@12 @nes
 npm install pg
 ```
 
-Antes de publicar, genera `npm pack` e instala el `.tgz` con `npm install /ruta/al/paquete.tgz`.
-La preparación del repositorio no publica automáticamente ninguna versión.
+Para probar un cambio sin publicarlo, genera un `.tgz` con `npm pack` e instálalo con
+`npm install /ruta/al/paquete.tgz`.
 
 ## Inicio rápido
 
